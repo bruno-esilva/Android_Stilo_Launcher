@@ -1,0 +1,73 @@
+package com.stilo.launcher.domain
+
+import android.graphics.drawable.Drawable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
+
+enum class MetricType(
+    val label: String,
+    val unit: String,
+    val icon: ImageVector,
+    val warningThreshold: Float? = null
+) {
+    COOLANT_TEMP("ARREFECIMENTO", "°C", Icons.Rounded.Thermostat, warningThreshold = 100f),
+    BATTERY_VOLTAGE("BATERIA", "V", Icons.Rounded.BatteryChargingFull),
+    ENGINE_LOAD("CARGA DO MOTOR", "%", Icons.Rounded.Speed),
+    INSTANT_FUEL("CONSUMO INST.", "km/L", Icons.Rounded.LocalGasStation),
+    AVG_FUEL("CONSUMO MÉDIO", "km/L", Icons.Rounded.Analytics),
+    FUEL_LEVEL("COMBUSTÍVEL", "%", Icons.Rounded.EvStation),
+    INTAKE_TEMP("AR ADMISSÃO", "°C", Icons.Rounded.Air),
+    THROTTLE_POS("BORBOLETA", "%", Icons.Rounded.Tune)
+}
+
+data class WhatsAppMessage(
+    val id: String,
+    val sender: String,
+    val preview: String,
+    val timeAgo: String
+)
+
+data class MediaState(
+    val title: String = "Ainda Gosto Dela",
+    val artist: String = "Skank",
+    val isPlaying: Boolean = true,
+    val progress: Float = 0.35f
+)
+
+data class InstalledApp(
+    val label: String,
+    val packageName: String,
+    val icon: Drawable? = null
+)
+
+data class DashboardState(
+    val simulationRunning: Boolean = true,
+    val obdConnected: Boolean = true,
+    val gear: Int = 3,
+    val rpm: Int = 2450,
+    val maxRpm: Int = 7000,
+    val redlineRpm: Int = 6500,
+    val speedKmh: Int = 78,
+    val values: Map<MetricType, String> = mapOf(
+        MetricType.COOLANT_TEMP to "92",
+        MetricType.BATTERY_VOLTAGE to "14.2",
+        MetricType.ENGINE_LOAD to "38",
+        MetricType.INSTANT_FUEL to "11.4",
+        MetricType.AVG_FUEL to "9.8",
+        MetricType.FUEL_LEVEL to "64",
+        MetricType.INTAKE_TEMP to "36",
+        MetricType.THROTTLE_POS to "22"
+    ),
+    val selectedSlots: List<MetricType> = listOf(
+        MetricType.COOLANT_TEMP,
+        MetricType.BATTERY_VOLTAGE,
+        MetricType.ENGINE_LOAD
+    ),
+    val media: MediaState = MediaState(),
+    val messages: List<WhatsAppMessage> = listOf(
+        WhatsAppMessage("1", "Mariana Silva", "Já estou chegando, onde vocês estão?", "Agora"),
+        WhatsAppMessage("2", "Carlos (Família)", "O trânsito na rodovia está livre, pode vir", "5 min atrás")
+    ),
+    val activeBanner: WhatsAppMessage? = null
+)
