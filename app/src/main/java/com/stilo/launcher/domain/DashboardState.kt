@@ -5,6 +5,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.graphics.vector.ImageVector
 
+enum class ObdConnectionMode(val label: String) {
+    SIMULATION("Simulação"),
+    BLUETOOTH("Bluetooth"),
+    USB("USB")
+}
+
+data class PairedBtDevice(
+    val name: String,
+    val address: String
+)
+
 enum class MetricType(
     val label: String,
     val unit: String,
@@ -66,8 +77,12 @@ data class InstalledApp(
 )
 
 data class DashboardState(
+    val obdMode: ObdConnectionMode = ObdConnectionMode.SIMULATION,
     val simulationRunning: Boolean = true,
     val obdConnected: Boolean = true,
+    val obdStatusText: String = "Modo Simulação ativo",
+    val selectedBtAddress: String? = null,
+    val pairedDevices: List<PairedBtDevice> = emptyList(),
     val gear: Int = 3,
     val rpm: Int = 2450,
     val maxRpm: Int = 7000,

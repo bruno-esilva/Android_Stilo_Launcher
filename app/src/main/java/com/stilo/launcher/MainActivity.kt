@@ -1,6 +1,11 @@
 package com.stilo.launcher
 
+import android.Manifest
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -8,12 +13,14 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hoho.android.usbserial.driver.UsbSerialProber
 import com.stilo.launcher.domain.NavigationApp
 import com.stilo.launcher.ui.DashboardScreen
 import com.stilo.launcher.ui.DashboardViewModel
@@ -24,11 +31,18 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: DashboardViewModel by viewModels()
 
+    private val btPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.refreshPairedBluetoothDevices()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableImmersiveMode()
+        requestBluetoothPermissions()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -57,7 +71,10 @@ class MainActivity : ComponentActivity() {
                 },
                 onOpenNavigation = { openNavigationApp(state.navigation.app) },
                 onSwitchNavigationApp = viewModel::toggleNavigationApp,
-                onOpenSettings = { showSettings = true }
+                onOpenSettings = {
+                    viewModel.refreshPairedBluetoothDevices()
+                    showSettings = true
+                }
             )
 
             if (showAppDrawer) {
@@ -73,9 +90,18 @@ class MainActivity : ComponentActivity() {
 
             if (showSettings) {
                 SettingsDialog(
-                    simulationRunning = state.simulationRunning,
+                    obdMode = state.obdMode,
+                    obdStatusText = state.obdStatusText,
+                    pairedDevices = state.pairedDevices,
+                    selectedBtAddress = state.selectedBtAddress,
                     currentNavApp = state.navigation.app,
-                    onToggleSimulation = viewModel::toggleSimulation,
+                    onSelectSimulation = viewModel::startSimulationMode,
+                    onConnectBluetooth = { address -> viewModel.connectBluetoothObd(address) },
+                    onRefreshBluetooth = {
+                        requestBluetoothPermissions()
+                        viewModel.refreshPairedBluetoothDevices()
+                    },
+                    onConnectUsb = { requestUsbAndConnect() },
                     onSwitchNavigationApp = viewModel::toggleNavigationApp,
                     onSimulateWhatsApp = viewModel::triggerSimulatedWhatsApp,
                     onSimulateOverheat = viewModel::triggerOverheatAlertTest,
@@ -86,6 +112,33 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { showSettings = false }
                 )
             }
+        }
+    }
+
+    private fun requestBluetoothPermissions() {
+        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        btPermissionLauncher.launch(perms)
+    }
+
+    private fun requestUsbAndConnect() {
+        val usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
+        val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager)
+        if (drivers.isEmpty()) {
+            Toast.makeText(this, "Nenhum ELM327 USB detectado", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val device = drivers.first().device
+        if (!usbManager.hasPermission(device)) {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+            val pi = PendingIntent.getBroadcast(this, 0, Intent("com.stilo.launcher.USB_PERMISSION"), flags)
+            usbManager.requestPermission(device, pi)
+            Toast.makeText(this, "Aceite a permissão USB e toque em USB novamente", Toast.LENGTH_LONG).show()
+        } else {
+            viewModel.connectUsbObd()
         }
     }
 

@@ -47,6 +47,7 @@ import com.stilo.launcher.domain.MediaState
 import com.stilo.launcher.domain.MetricType
 import com.stilo.launcher.domain.NavigationApp
 import com.stilo.launcher.domain.NavigationPreviewState
+import com.stilo.launcher.domain.ObdConnectionMode
 import com.stilo.launcher.domain.WhatsAppMessage
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -94,7 +95,7 @@ fun DashboardScreen(
                     .weight(0.11f)
                     .fillMaxHeight(),
                 obdConnected = state.obdConnected,
-                simulationRunning = state.simulationRunning,
+                obdMode = state.obdMode,
                 onOpenNavigation = onOpenNavigation,
                 onOpenAppDrawer = onOpenAppDrawer,
                 onOpenSettings = onOpenSettings
@@ -212,7 +213,7 @@ private fun FloatingNotificationBanner(
 private fun LeftDock(
     modifier: Modifier,
     obdConnected: Boolean,
-    simulationRunning: Boolean,
+    obdMode: ObdConnectionMode,
     onOpenNavigation: () -> Unit,
     onOpenAppDrawer: () -> Unit,
     onOpenSettings: () -> Unit
@@ -279,7 +280,12 @@ private fun LeftDock(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (simulationRunning) "SIM" else "OFF",
+                            text = when {
+                                obdMode == ObdConnectionMode.SIMULATION -> "SIM"
+                                obdConnected && obdMode == ObdConnectionMode.BLUETOOTH -> "BT"
+                                obdConnected && obdMode == ObdConnectionMode.USB -> "USB"
+                                else -> "OFF"
+                            },
                             color = Color.White,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold

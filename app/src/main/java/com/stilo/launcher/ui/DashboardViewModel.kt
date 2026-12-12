@@ -1,10 +1,17 @@
 package com.stilo.launcher.ui
 
+import android.annotation.SuppressLint
 import android.app.Application
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.Intent
 import android.speech.tts.TextToSpeech
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.stilo.launcher.data.obd.BluetoothObdTransport
+import com.stilo.launcher.data.obd.ObdPollingEngine
+import com.stilo.launcher.data.obd.ObdUpdate
+import com.stilo.launcher.data.obd.UsbObdTransport
 import com.stilo.launcher.data.preferences.CardPrefsStore
 import com.stilo.launcher.data.simulation.TelemetrySimulator
 import com.stilo.launcher.domain.DashboardState
@@ -13,6 +20,8 @@ import com.stilo.launcher.domain.ManeuverDirection
 import com.stilo.launcher.domain.MediaState
 import com.stilo.launcher.domain.MetricType
 import com.stilo.launcher.domain.NavigationApp
+import com.stilo.launcher.domain.ObdConnectionMode
+import com.stilo.launcher.domain.PairedBtDevice
 import com.stilo.launcher.domain.WhatsAppMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +39,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val prefsStore = CardPrefsStore(application)
     private val simulator = TelemetrySimulator()
+    private val obdEngine = ObdPollingEngine()
 
     private val _state = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = _state.asStateFlow()
@@ -37,7 +47,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val _installedApps = MutableStateFlow<List<InstalledApp>>(emptyList())
     val installedApps: StateFlow<List<InstalledApp>> = _installedApps.asStateFlow()
 
-    private var simJob: Job? = null
+    private var telemetryJob: Job? = null
     private var navSimJob: Job? = null
     private var bannerJob: Job? = null
     private var tts: TextToSpeech? = null
@@ -68,7 +78,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         initTts(application)
         observeSavedSlots()
-        startSimulation()
+        startSimulationMode()
         startNavigationSimulation()
         startMediaProgressTicker()
         loadInstalledApps()
@@ -91,15 +101,114 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun toggleSimulation() {
-        val running = !_state.value.simulationRunning
-        _state.update { it.copy(simulationRunning = running, obdConnected = running) }
-        if (running) {
-            startSimulation()
-            startNavigationSimulation()
-        } else {
-            simJob?.cancel()
-            navSimJob?.cancel()
+    @SuppressLint("MissingPermission")
+    fun refreshPairedBluetoothDevices() {
+        val btManager = getApplication<Application>().getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = btManager?.adapter
+        val list = runCatching {
+            adapter?.bondedDevices?.map { dev ->
+                PairedBtDevice(
+                    name = dev.name ?: "Dispositivo sem nome",
+                    address = dev.address
+                )
+            }?.sortedBy { it.name.lowercase() } ?: emptyList()
+        }.getOrDefault(emptyList())
+
+        _state.update { it.copy(pairedDevices = list) }
+    }
+
+    fun startSimulationMode() {
+        telemetryJob?.cancel()
+        _state.update {
+            it.copy(
+                obdMode = ObdConnectionMode.SIMULATION,
+                simulationRunning = true,
+                obdConnected = true,
+                obdStatusText = "Modo Simulação ativo"
+            )
+        }
+        telemetryJob = viewModelScope.launch {
+            simulator.stream().collect { sim ->
+                _state.update { current ->
+                    current.copy(
+                        rpm = sim.rpm,
+                        speedKmh = sim.speedKmh,
+                        gear = sim.gear,
+                        values = sim.metrics
+                    )
+                }
+            }
+        }
+    }
+
+    fun connectBluetoothObd(address: String) {
+        val btManager = getApplication<Application>().getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = btManager?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            _state.update { it.copy(obdConnected = false, obdStatusText = "Ative o Bluetooth primeiro") }
+            return
+        }
+
+        telemetryJob?.cancel()
+        _state.update {
+            it.copy(
+                obdMode = ObdConnectionMode.BLUETOOTH,
+                simulationRunning = false,
+                selectedBtAddress = address,
+                obdConnected = false,
+                obdStatusText = "Conectando via Bluetooth..."
+            )
+        }
+
+        val transport = BluetoothObdTransport(adapter, address)
+        telemetryJob = viewModelScope.launch {
+            obdEngine.stream(transport).collect { update ->
+                applyObdUpdate(update)
+            }
+        }
+    }
+
+    fun connectUsbObd() {
+        telemetryJob?.cancel()
+        _state.update {
+            it.copy(
+                obdMode = ObdConnectionMode.USB,
+                simulationRunning = false,
+                obdConnected = false,
+                obdStatusText = "Procurando ELM327 USB..."
+            )
+        }
+
+        val transport = UsbObdTransport(getApplication())
+        telemetryJob = viewModelScope.launch {
+            obdEngine.stream(transport).collect { update ->
+                applyObdUpdate(update)
+            }
+        }
+    }
+
+    private fun applyObdUpdate(update: ObdUpdate) {
+        when (update) {
+            is ObdUpdate.Status -> {
+                _state.update {
+                    it.copy(
+                        obdConnected = update.connected,
+                        obdStatusText = update.message
+                    )
+                }
+            }
+            is ObdUpdate.Telemetry -> {
+                _state.update { current ->
+                    val mergedValues = current.values.toMutableMap()
+                    mergedValues.putAll(update.metrics)
+                    current.copy(
+                        obdConnected = true,
+                        rpm = update.rpm ?: current.rpm,
+                        speedKmh = update.speedKmh ?: current.speedKmh,
+                        values = mergedValues
+                    )
+                }
+            }
         }
     }
 
@@ -114,22 +223,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun startSimulation() {
-        simJob?.cancel()
-        simJob = viewModelScope.launch {
-            simulator.stream().collect { sim ->
-                _state.update { current ->
-                    current.copy(
-                        rpm = sim.rpm,
-                        speedKmh = sim.speedKmh,
-                        gear = sim.gear,
-                        values = sim.metrics
-                    )
-                }
-            }
-        }
-    }
-
     private fun startNavigationSimulation() {
         navSimJob?.cancel()
         navSimJob = viewModelScope.launch {
@@ -139,7 +232,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             val timeFmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
 
             while (true) {
-                val step = simulatedRoute[stepIdx]
                 val speedKmh = _state.value.speedKmh.coerceAtLeast(18)
                 val deltaMeters = (speedKmh / 3.6f * 1.2f).toInt().coerceAtLeast(10)
                 metersLeft -= deltaMeters
@@ -296,6 +388,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
+        telemetryJob?.cancel()
         tts?.stop()
         tts?.shutdown()
         super.onCleared()

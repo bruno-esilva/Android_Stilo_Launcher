@@ -12,8 +12,8 @@ android {
         applicationId = "com.stilo.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-sim"
+        versionCode = 4
+        versionName = "0.4.0-obd2"
     }
 
     buildTypes {
@@ -51,4 +51,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Comunicação USB Serial para ELM327 (FTDI, CH340, CP210x, PL2303)
+    implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
 }
