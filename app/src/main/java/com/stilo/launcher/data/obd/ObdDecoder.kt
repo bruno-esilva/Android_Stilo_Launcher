@@ -57,7 +57,7 @@ object ObdDecoder {
     }
 
     fun decodeBatteryVoltage(raw: String): String? {
-        val match = Regex("(\d+\.\d+)").find(raw) ?: return null
+        val match = Regex("(\\d+\\.\\d+)").find(raw) ?: return null
         return match.groupValues[1]
     }
 }

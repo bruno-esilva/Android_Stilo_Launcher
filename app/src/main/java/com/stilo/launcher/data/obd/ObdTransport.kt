@@ -62,7 +62,7 @@ class BluetoothObdTransport(
             inStream.read()
         }
 
-        outStream.write((command.trim() + "").toByteArray(Charsets.US_ASCII))
+        outStream.write((command.trim() + "\r").toByteArray(Charsets.US_ASCII))
         outStream.flush()
 
         val sb = StringBuilder()
@@ -78,8 +78,7 @@ class BluetoothObdTransport(
                 Thread.sleep(15L)
             }
         }
-        return sb.toString().replace("", " ").replace("
-", " ").trim()
+        return sb.toString().replace("\r", " ").replace("\n", " ").trim()
     }
 
     override fun close() {
@@ -120,14 +119,14 @@ class UsbObdTransport(
         val serialPort = driver.ports.first()
         serialPort.open(connection)
         serialPort.setParameters(baudRate, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
-        serialPort.dtr = true
-        serialPort.rts = true
+        serialPort.setDTR(true)
+        serialPort.setRTS(true)
         port = serialPort
     }
 
     override fun sendCommand(command: String, timeoutMs: Long): String {
         val serialPort = port ?: throw IOException("USB desconectado")
-        val payload = (command.trim() + "").toByteArray(Charsets.US_ASCII)
+        val payload = (command.trim() + "\r").toByteArray(Charsets.US_ASCII)
         serialPort.write(payload, 500)
 
         val sb = StringBuilder()
@@ -147,8 +146,7 @@ class UsbObdTransport(
                 }
             }
         }
-        return sb.toString().replace("", " ").replace("
-", " ").trim()
+        return sb.toString().replace("\r", " ").replace("\n", " ").trim()
     }
 
     override fun close() {
