@@ -9,8 +9,10 @@ import com.stilo.launcher.data.preferences.CardPrefsStore
 import com.stilo.launcher.data.simulation.TelemetrySimulator
 import com.stilo.launcher.domain.DashboardState
 import com.stilo.launcher.domain.InstalledApp
+import com.stilo.launcher.domain.ManeuverDirection
 import com.stilo.launcher.domain.MediaState
 import com.stilo.launcher.domain.MetricType
+import com.stilo.launcher.domain.NavigationApp
 import com.stilo.launcher.domain.WhatsAppMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
@@ -34,6 +38,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val installedApps: StateFlow<List<InstalledApp>> = _installedApps.asStateFlow()
 
     private var simJob: Job? = null
+    private var navSimJob: Job? = null
     private var bannerJob: Job? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -47,10 +52,24 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private var currentTrackIndex = 0
     private var mockMsgCounter = 3
 
+    private data class NavStep(
+        val instruction: String,
+        val startMeters: Int,
+        val direction: ManeuverDirection
+    )
+
+    private val simulatedRoute = listOf(
+        NavStep("Vire à direita na Av. Radial Leste", 400, ManeuverDirection.RIGHT),
+        NavStep("Siga em frente pela Marginal Tietê", 950, ManeuverDirection.STRAIGHT),
+        NavStep("Vire à esquerda na Av. Celso Garcia", 300, ManeuverDirection.LEFT),
+        NavStep("Mantenha-se à direita — Saída Penha", 600, ManeuverDirection.RIGHT)
+    )
+
     init {
         initTts(application)
         observeSavedSlots()
         startSimulation()
+        startNavigationSimulation()
         startMediaProgressTicker()
         loadInstalledApps()
     }
@@ -75,7 +94,24 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     fun toggleSimulation() {
         val running = !_state.value.simulationRunning
         _state.update { it.copy(simulationRunning = running, obdConnected = running) }
-        if (running) startSimulation() else simJob?.cancel()
+        if (running) {
+            startSimulation()
+            startNavigationSimulation()
+        } else {
+            simJob?.cancel()
+            navSimJob?.cancel()
+        }
+    }
+
+    fun toggleNavigationApp() {
+        _state.update { current ->
+            val nextApp = if (current.navigation.app == NavigationApp.WAZE) {
+                NavigationApp.GOOGLE_MAPS
+            } else {
+                NavigationApp.WAZE
+            }
+            current.copy(navigation = current.navigation.copy(app = nextApp))
+        }
     }
 
     private fun startSimulation() {
@@ -90,6 +126,56 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                         values = sim.metrics
                     )
                 }
+            }
+        }
+    }
+
+    private fun startNavigationSimulation() {
+        navSimJob?.cancel()
+        navSimJob = viewModelScope.launch {
+            var stepIdx = 0
+            var metersLeft = simulatedRoute[0].startMeters
+            var totalKm = 8.4f
+            val timeFmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
+
+            while (true) {
+                val step = simulatedRoute[stepIdx]
+                val speedKmh = _state.value.speedKmh.coerceAtLeast(18)
+                val deltaMeters = (speedKmh / 3.6f * 1.2f).toInt().coerceAtLeast(10)
+                metersLeft -= deltaMeters
+                totalKm = (totalKm - deltaMeters / 1000f).coerceAtLeast(0.4f)
+
+                if (metersLeft <= 20) {
+                    stepIdx = (stepIdx + 1) % simulatedRoute.size
+                    metersLeft = simulatedRoute[stepIdx].startMeters
+                    if (totalKm <= 0.6f) totalKm = 8.4f
+                }
+
+                val currentStep = simulatedRoute[stepIdx]
+                val distLabel = if (metersLeft >= 1000) {
+                    String.format(Locale("pt", "BR"), "%.1f km", metersLeft / 1000f)
+                } else {
+                    "${(metersLeft / 10) * 10} m"
+                }
+
+                val minutesLeft = ((totalKm / 30f) * 60f).toInt().coerceAtLeast(2)
+                val etaCal = Calendar.getInstance().apply { add(Calendar.MINUTE, minutesLeft) }
+                val progress = 1f - (metersLeft.toFloat() / currentStep.startMeters.toFloat()).coerceIn(0f, 1f)
+
+                _state.update { current ->
+                    current.copy(
+                        navigation = current.navigation.copy(
+                            nextInstruction = currentStep.instruction,
+                            distanceToManeuver = distLabel,
+                            eta = timeFmt.format(etaCal.time),
+                            remainingDistance = String.format(Locale("pt", "BR"), "%.1f km", totalKm),
+                            remainingMinutes = minutesLeft,
+                            direction = currentStep.direction,
+                            routeProgress = progress
+                        )
+                    )
+                }
+                delay(1200L)
             }
         }
     }

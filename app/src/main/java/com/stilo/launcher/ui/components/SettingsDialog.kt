@@ -11,11 +11,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stilo.launcher.domain.NavigationApp
 
 @Composable
 fun SettingsDialog(
     simulationRunning: Boolean,
+    currentNavApp: NavigationApp,
     onToggleSimulation: () -> Unit,
+    onSwitchNavigationApp: () -> Unit,
     onSimulateWhatsApp: () -> Unit,
     onSimulateOverheat: () -> Unit,
     onResetCards: () -> Unit,
@@ -39,6 +42,19 @@ fun SettingsDialog(
                     Switch(
                         checked = simulationRunning,
                         onCheckedChange = { onToggleSimulation() }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onSwitchNavigationApp,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFF33CCFF))
+                ) {
+                    Text(
+                        text = "Mapa ativo: ${currentNavApp.displayName} (tocar p/ alternar)",
+                        color = Color(0xFF33CCFF),
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 

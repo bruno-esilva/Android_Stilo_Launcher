@@ -7,12 +7,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import com.stilo.launcher.R
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -27,19 +25,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stilo.launcher.R
 import com.stilo.launcher.domain.DashboardState
+import com.stilo.launcher.domain.ManeuverDirection
 import com.stilo.launcher.domain.MediaState
 import com.stilo.launcher.domain.MetricType
+import com.stilo.launcher.domain.NavigationApp
+import com.stilo.launcher.domain.NavigationPreviewState
 import com.stilo.launcher.domain.WhatsAppMessage
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -51,6 +58,8 @@ private val CardBorder = Color(0xFF283140)
 private val AccentRed = Color(0xFFE53935)
 private val AccentCyan = Color(0xFF26C6DA)
 private val AccentGreen = Color(0xFF25D366)
+private val WazeBlue = Color(0xFF33CCFF)
+private val MapsBlue = Color(0xFF4285F4)
 
 @Composable
 fun DashboardScreen(
@@ -63,6 +72,7 @@ fun DashboardScreen(
     onPrevTrack: () -> Unit,
     onOpenAppDrawer: () -> Unit,
     onOpenNavigation: () -> Unit,
+    onSwitchNavigationApp: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
@@ -75,12 +85,13 @@ fun DashboardScreen(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 1. DOCK LATERAL ESQUERDO REDUZIDO (~11%)
             LeftDock(
                 modifier = Modifier
-                    .weight(0.16f)
+                    .weight(0.11f)
                     .fillMaxHeight(),
                 obdConnected = state.obdConnected,
                 simulationRunning = state.simulationRunning,
@@ -89,6 +100,7 @@ fun DashboardScreen(
                 onOpenSettings = onOpenSettings
             )
 
+            // 2. PAINEL DE TELEMETRIA CENTRAL (~54%)
             TelemetryCenter(
                 modifier = Modifier
                     .weight(0.54f)
@@ -97,20 +109,23 @@ fun DashboardScreen(
                 onCardLongClick = { index -> editingSlotIndex = index }
             )
 
+            // 3. COLUNA DE CONTEXTO DIREITA (~35%) — Mídia compacta + Mapas + WhatsApp
             RightContextPanel(
                 modifier = Modifier
-                    .weight(0.30f)
+                    .weight(0.35f)
                     .fillMaxHeight(),
                 media = state.media,
+                navigation = state.navigation,
                 messages = state.messages,
                 onPlayPause = onPlayPause,
                 onNextTrack = onNextTrack,
                 onPrevTrack = onPrevTrack,
+                onOpenNavigation = onOpenNavigation,
+                onSwitchNavigationApp = onSwitchNavigationApp,
                 onReadMessage = onReadMessage
             )
         }
 
-        // Banner flutuante de WhatsApp no topo central
         AnimatedVisibility(
             visible = state.activeBanner != null,
             enter = slideInVertically { -it } + fadeIn(),
@@ -207,7 +222,7 @@ private fun LeftDock(
 
     LaunchedEffect(Unit) {
         val timeFmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
-        val dateFmt = SimpleDateFormat("EEE, dd MMM", Locale("pt", "BR"))
+        val dateFmt = SimpleDateFormat("dd MMM", Locale("pt", "BR"))
         while (true) {
             val now = Date()
             timeText = timeFmt.format(now)
@@ -218,14 +233,14 @@ private fun LeftDock(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = CardBg,
         border = BorderStroke(1.dp, CardBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 16.dp, horizontal = 10.dp),
+                .padding(vertical = 12.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -233,48 +248,51 @@ private fun LeftDock(
                 Text(
                     text = timeText,
                     color = Color.White,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
                 Text(
                     text = dateText,
                     color = Color(0xFF9AA5B1),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
+                // Indicador OBD2 compacto
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (obdConnected) AccentGreen.copy(alpha = 0.15f) else AccentRed.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (obdConnected) AccentGreen.copy(alpha = 0.16f) else AccentRed.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, if (obdConnected) AccentGreen else AccentRed)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.BluetoothConnected,
-                            contentDescription = null,
-                            tint = if (obdConnected) AccentGreen else AccentRed,
-                            modifier = Modifier.size(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (obdConnected) AccentGreen else AccentRed)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (simulationRunning) "MODO SIM" else "OBD2 OFF",
+                            text = if (simulationRunning) "SIM" else "OFF",
                             color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                DockButton(Icons.Rounded.Navigation, AccentCyan, onOpenNavigation)
+                DockButton(Icons.Rounded.Navigation, WazeBlue, onOpenNavigation)
                 DockButton(Icons.Rounded.Apps, Color.White, onOpenAppDrawer)
                 DockButton(Icons.Rounded.Settings, Color(0xFF9AA5B1), onOpenSettings)
             }
@@ -286,13 +304,13 @@ private fun LeftDock(
 private fun DockButton(icon: ImageVector, tint: Color, onClick: () -> Unit) {
     FilledTonalIconButton(
         onClick = onClick,
-        modifier = Modifier.size(56.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.size(48.dp),
+        shape = RoundedCornerShape(13.dp),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = Color(0xFF1F2633)
         )
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -303,7 +321,7 @@ private fun TelemetryCenter(
     onCardLongClick: (Int) -> Unit
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 6.dp),
+        modifier = modifier.padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -313,7 +331,7 @@ private fun TelemetryCenter(
             redlineRpm = state.redlineRpm,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(78.dp)
+                .height(74.dp)
         )
 
         Column(
@@ -325,10 +343,10 @@ private fun TelemetryCenter(
                 Text(
                     text = state.speedKmh.toString(),
                     color = Color.White,
-                    fontSize = 68.sp,
+                    fontSize = 66.sp,
                     fontWeight = FontWeight.Black,
                     fontStyle = FontStyle.Italic,
-                    lineHeight = 68.sp
+                    lineHeight = 66.sp
                 )
                 Spacer(Modifier.width(6.dp))
                 Column(modifier = Modifier.padding(bottom = 10.dp)) {
@@ -344,7 +362,7 @@ private fun TelemetryCenter(
 
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.88f)
+                    .fillMaxWidth(0.90f)
                     .weight(1f)
                     .padding(vertical = 2.dp)
                     .background(
@@ -380,9 +398,9 @@ private fun TelemetryCenter(
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = "SEGURE UM CARD PARA PERSONALIZAR • TOQUE EM ENGRENAGEM PARA SIMULAR ALERTAS",
+            text = "FIAT STILO • SEGURE UM CARD PARA PERSONALIZAR",
             color = Color(0xFF64748B),
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium
@@ -402,7 +420,7 @@ private fun RpmArcGauge(
 
     Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round)
+            val stroke = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
             val startAngle = 195f
             val sweepTotal = 150f
 
@@ -461,20 +479,20 @@ private fun TelemetryCard(
 
     Surface(
         modifier = modifier
-            .height(94.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(90.dp)
+            .clip(RoundedCornerShape(15.dp))
             .combinedClickable(
                 onClick = {},
                 onLongClick = onLongClick
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(15.dp),
         color = if (isAlert) AccentRed.copy(alpha = 0.22f) else CardBg,
         border = BorderStroke(1.dp, if (isAlert) AccentRed else CardBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -482,7 +500,7 @@ private fun TelemetryCard(
                 imageVector = metric.icon,
                 contentDescription = metric.label,
                 tint = if (isAlert) AccentRed else AccentCyan,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
             Text(
                 text = metric.label,
@@ -495,14 +513,14 @@ private fun TelemetryCard(
                 Text(
                     text = value,
                     color = Color.White,
-                    fontSize = 22.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
                     text = metric.unit,
                     color = if (isAlert) AccentRed else AccentCyan,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
             }
@@ -514,41 +532,90 @@ private fun TelemetryCard(
 private fun RightContextPanel(
     modifier: Modifier,
     media: MediaState,
+    navigation: NavigationPreviewState,
     messages: List<WhatsAppMessage>,
     onPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
     onPrevTrack: () -> Unit,
+    onOpenNavigation: () -> Unit,
+    onSwitchNavigationApp: () -> Unit,
     onReadMessage: (WhatsAppMessage) -> Unit
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
+        // 1. CARD DE MÍDIA COMPACTO (altura reduzida)
+        CompactMediaCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.45f),
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, AccentRed.copy(alpha = 0.45f))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.MusicNote, null, tint = AccentRed, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("REPRODUZINDO", color = AccentRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
+                .weight(0.22f),
+            media = media,
+            onPlayPause = onPlayPause,
+            onNextTrack = onNextTrack,
+            onPrevTrack = onPrevTrack
+        )
 
-                Column {
+        // 2. PRÉVIA DO APLICATIVO DE MAPAS EM USO (Waze / Google Maps)
+        NavigationPreviewCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.44f),
+            navigation = navigation,
+            onOpenNavigation = onOpenNavigation,
+            onSwitchNavigationApp = onSwitchNavigationApp
+        )
+
+        // 3. CARD DE NOTIFICAÇÕES WHATSAPP
+        WhatsAppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.34f),
+            messages = messages,
+            onReadMessage = onReadMessage
+        )
+    }
+}
+
+@Composable
+private fun CompactMediaCard(
+    modifier: Modifier,
+    media: MediaState,
+    onPlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+    onPrevTrack: () -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = CardBg,
+        border = BorderStroke(1.dp, AccentRed.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AccentRed.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.MusicNote, null, tint = AccentRed, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(9.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = media.title,
                         color = Color.White,
-                        fontSize = 17.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -556,104 +623,302 @@ private fun RightContextPanel(
                     Text(
                         text = media.artist,
                         color = Color(0xFF9AA5B1),
-                        fontSize = 13.sp,
-                        maxLines = 1
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                LinearProgressIndicator(
-                    progress = { media.progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape),
-                    color = Color.White,
-                    trackColor = Color(0xFF283140)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onPrevTrack) {
-                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                // Controles compactos integrados na mesma linha
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onPrevTrack, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     FilledIconButton(
                         onClick = onPlayPause,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(34.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White)
                     ) {
                         Icon(
                             imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = BgDark,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    IconButton(onClick = onNextTrack) {
-                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    IconButton(onClick = onNextTrack, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }
-        }
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.55f),
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.4f))
-        ) {
+            LinearProgressIndicator(
+                progress = { media.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = AccentRed,
+                trackColor = Color(0xFF283140)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavigationPreviewCard(
+    modifier: Modifier,
+    navigation: NavigationPreviewState,
+    onOpenNavigation: () -> Unit,
+    onSwitchNavigationApp: () -> Unit
+) {
+    val accent = if (navigation.app == NavigationApp.WAZE) WazeBlue else MapsBlue
+    val maneuverIcon = when (navigation.direction) {
+        ManeuverDirection.RIGHT -> Icons.Rounded.TurnRight
+        ManeuverDirection.LEFT -> Icons.Rounded.TurnLeft
+        ManeuverDirection.STRAIGHT -> Icons.Rounded.Straight
+    }
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onOpenNavigation),
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF121924),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Fundo de mapa escuro estilizado com rota animada
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+
+                // Grade sutil de vias urbanas
+                val gridColor = Color(0xFF1F2B3D)
+                for (i in 1..4) {
+                    val y = h * (i / 5f)
+                    drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 2f)
+                }
+                for (i in 1..4) {
+                    val x = w * (i / 5f)
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, h), strokeWidth = 2f)
+                }
+
+                // Rota principal destacada
+                val routePath = Path().apply {
+                    moveTo(w * 0.22f, h * 0.96f)
+                    lineTo(w * 0.42f, h * 0.58f)
+                    when (navigation.direction) {
+                        ManeuverDirection.RIGHT -> lineTo(w * 0.85f, h * 0.46f)
+                        ManeuverDirection.LEFT -> lineTo(w * 0.12f, h * 0.42f)
+                        ManeuverDirection.STRAIGHT -> lineTo(w * 0.52f, h * 0.14f)
+                    }
+                }
+                drawPath(
+                    path = routePath,
+                    color = accent.copy(alpha = 0.25f),
+                    style = Stroke(width = 18f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawPath(
+                    path = routePath,
+                    color = accent,
+                    style = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                // Ponto de posição atual avançando na rota
+                val t = navigation.routeProgress.coerceIn(0f, 1f)
+                val posX = w * (0.22f + (0.42f - 0.22f) * t)
+                val posY = h * (0.96f + (0.58f - 0.96f) * t)
+                drawCircle(color = accent.copy(alpha = 0.30f), radius = 16f, center = Offset(posX, posY))
+                drawCircle(color = Color.White, radius = 7f, center = Offset(posX, posY))
+            }
+
+            // Gradiente escuro suave para leitura confortável dos textos
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xCC0D131C),
+                                Color(0x550D131C),
+                                Color(0xDD0D131C)
+                            )
+                        )
+                    )
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Chat, null, tint = AccentGreen, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("WHATSAPP", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text("${messages.size} msgs", color = Color(0xFF9AA5B1), fontSize = 11.sp)
-                }
-
-                messages.take(2).forEach { msg ->
+                // Cabeçalho: App ativo (toque para alternar Waze/Maps) + ETA
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF1E2530)
+                        onClick = onSwitchNavigationApp,
+                        shape = RoundedCornerShape(8.dp),
+                        color = accent.copy(alpha = 0.20f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f))
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = msg.sender,
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                TextButton(
-                                    onClick = { onReadMessage(msg) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(26.dp)
-                                ) {
-                                    Icon(Icons.Rounded.VolumeUp, null, tint = AccentGreen, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Ouvir", color = AccentGreen, fontSize = 11.sp)
-                                }
-                            }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Navigation, null, tint = accent, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = msg.preview,
-                                color = Color(0xFFCBD5E1),
-                                fontSize = 12.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                text = navigation.app.displayName.uppercase(),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+
+                    Text(
+                        text = "${navigation.remainingMinutes} min • ${navigation.remainingDistance}",
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                // Instrução de manobra principal
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accent.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, accent)
+                    ) {
+                        Icon(
+                            imageVector = maneuverIcon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(28.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = navigation.distanceToManeuver,
+                            color = accent,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                            lineHeight = 20.sp
+                        )
+                        Text(
+                            text = navigation.nextInstruction,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                // Rodapé: chegada estimada + dica de toque
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Chegada: ${navigation.eta}",
+                        color = Color(0xFF9AA5B1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Toque para abrir",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WhatsAppCard(
+    modifier: Modifier,
+    messages: List<WhatsAppMessage>,
+    onReadMessage: (WhatsAppMessage) -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = CardBg,
+        border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Chat, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("WHATSAPP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("${messages.size} msgs", color = Color(0xFF9AA5B1), fontSize = 10.sp)
+            }
+
+            messages.firstOrNull()?.let { msg ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    shape = RoundedCornerShape(11.dp),
+                    color = Color(0xFF1E2530)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = msg.sender,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(
+                                onClick = { onReadMessage(msg) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(24.dp)
+                            ) {
+                                Icon(Icons.Rounded.VolumeUp, null, tint = AccentGreen, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Ouvir", color = AccentGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            text = msg.preview,
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 14.sp
+                        )
                     }
                 }
             }

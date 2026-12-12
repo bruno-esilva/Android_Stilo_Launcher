@@ -21,6 +21,30 @@ enum class MetricType(
     THROTTLE_POS("BORBOLETA", "%", Icons.Rounded.Tune)
 }
 
+enum class NavigationApp(
+    val displayName: String,
+    val packageName: String
+) {
+    WAZE("Waze", "com.waze"),
+    GOOGLE_MAPS("Google Maps", "com.google.android.apps.maps")
+}
+
+enum class ManeuverDirection {
+    RIGHT, LEFT, STRAIGHT
+}
+
+data class NavigationPreviewState(
+    val app: NavigationApp = NavigationApp.WAZE,
+    val isActive: Boolean = true,
+    val nextInstruction: String = "Vire à direita na Av. Radial Leste",
+    val distanceToManeuver: String = "350 m",
+    val eta: String = "14:52",
+    val remainingDistance: String = "8,4 km",
+    val remainingMinutes: Int = 17,
+    val direction: ManeuverDirection = ManeuverDirection.RIGHT,
+    val routeProgress: Float = 0.25f
+)
+
 data class WhatsAppMessage(
     val id: String,
     val sender: String,
@@ -65,6 +89,7 @@ data class DashboardState(
         MetricType.ENGINE_LOAD
     ),
     val media: MediaState = MediaState(),
+    val navigation: NavigationPreviewState = NavigationPreviewState(),
     val messages: List<WhatsAppMessage> = listOf(
         WhatsAppMessage("1", "Mariana Silva", "Já estou chegando, onde vocês estão?", "Agora"),
         WhatsAppMessage("2", "Carlos (Família)", "O trânsito na rodovia está livre, pode vir", "5 min atrás")

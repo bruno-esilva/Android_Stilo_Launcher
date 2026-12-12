@@ -14,6 +14,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stilo.launcher.domain.NavigationApp
 import com.stilo.launcher.ui.DashboardScreen
 import com.stilo.launcher.ui.DashboardViewModel
 import com.stilo.launcher.ui.components.AppDrawerDialog
@@ -54,7 +55,8 @@ class MainActivity : ComponentActivity() {
                     viewModel.loadInstalledApps()
                     showAppDrawer = true
                 },
-                onOpenNavigation = { openNavigationApp() },
+                onOpenNavigation = { openNavigationApp(state.navigation.app) },
+                onSwitchNavigationApp = viewModel::toggleNavigationApp,
                 onOpenSettings = { showSettings = true }
             )
 
@@ -72,7 +74,9 @@ class MainActivity : ComponentActivity() {
             if (showSettings) {
                 SettingsDialog(
                     simulationRunning = state.simulationRunning,
+                    currentNavApp = state.navigation.app,
                     onToggleSimulation = viewModel::toggleSimulation,
+                    onSwitchNavigationApp = viewModel::toggleNavigationApp,
                     onSimulateWhatsApp = viewModel::triggerSimulatedWhatsApp,
                     onSimulateOverheat = viewModel::triggerOverheatAlertTest,
                     onResetCards = viewModel::resetCardsToDefault,
@@ -98,9 +102,13 @@ class MainActivity : ComponentActivity() {
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
-    private fun openNavigationApp() {
-        val candidates = listOf("com.waze", "com.google.android.apps.maps")
-        for (pkg in candidates) {
+    private fun openNavigationApp(preferred: NavigationApp) {
+        val ordered = if (preferred == NavigationApp.WAZE) {
+            listOf(NavigationApp.WAZE.packageName, NavigationApp.GOOGLE_MAPS.packageName)
+        } else {
+            listOf(NavigationApp.GOOGLE_MAPS.packageName, NavigationApp.WAZE.packageName)
+        }
+        for (pkg in ordered) {
             val intent = packageManager.getLaunchIntentForPackage(pkg)
             if (intent != null) {
                 startActivity(intent)
