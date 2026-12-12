@@ -12,9 +12,10 @@ enum class ObdConnectionMode(val label: String) {
 }
 
 enum class ObdProtocol(val shortLabel: String, val atCommand: String, val description: String) {
-    AUTO("Auto (SP0)", "ATSP0", "Detecção automática"),
-    KWP_FAST("KWP (SP5)", "ATSP5", "ISO 14230-4 KWP Fast (Linha K)"),
-    ISO_9141("ISO (SP3)", "ATSP3", "ISO 9141-2 (Linha K)")
+    FIAT_KWP("Fiat KWP", "ATSP5", "Fiat KWP2000 (ATSH 81 10 F1 + ATFI)"),
+    AUTO("Auto (SP0)", "ATSP0", "Detecção automática OBD2"),
+    KWP_FAST("KWP (SP5)", "ATSP5", "ISO 14230-4 KWP Fast (OBD2)"),
+    ISO_9141("ISO (SP3)", "ATSP3", "ISO 9141-2 (OBD2)")
 }
 
 data class PairedBtDevice(
@@ -84,7 +85,7 @@ data class InstalledApp(
 
 data class DashboardState(
     val obdMode: ObdConnectionMode = ObdConnectionMode.SIMULATION,
-    val obdProtocol: ObdProtocol = ObdProtocol.KWP_FAST,
+    val obdProtocol: ObdProtocol = ObdProtocol.FIAT_KWP,
     val simulationRunning: Boolean = true,
     val obdConnected: Boolean = true,
     val obdStatusText: String = "Modo Simulação ativo",

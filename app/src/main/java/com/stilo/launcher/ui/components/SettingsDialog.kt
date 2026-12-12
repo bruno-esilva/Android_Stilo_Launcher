@@ -93,17 +93,21 @@ fun SettingsDialog(
                     color = Color(0xFF9AA5B1),
                     fontSize = 11.sp
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ObdProtocol.entries.forEach { proto ->
-                        ModeChip(
-                            label = proto.shortLabel,
-                            selected = obdProtocol == proto,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onSelectProtocol(proto) }
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ObdProtocol.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            pair.forEach { proto ->
+                                ModeChip(
+                                    label = proto.shortLabel,
+                                    selected = obdProtocol == proto,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onSelectProtocol(proto) }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -163,7 +167,7 @@ fun SettingsDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(105.dp)
+                        .height(135.dp)
                         .background(Color(0xFF0B0E13), RoundedCornerShape(8.dp))
                         .padding(8.dp)
                         .verticalScroll(rememberScrollState())
