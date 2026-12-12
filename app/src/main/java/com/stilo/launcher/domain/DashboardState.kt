@@ -11,6 +11,12 @@ enum class ObdConnectionMode(val label: String) {
     USB("USB")
 }
 
+enum class ObdProtocol(val shortLabel: String, val atCommand: String, val description: String) {
+    AUTO("Auto (SP0)", "ATSP0", "Detecção automática"),
+    KWP_FAST("KWP (SP5)", "ATSP5", "ISO 14230-4 KWP Fast (Linha K)"),
+    ISO_9141("ISO (SP3)", "ATSP3", "ISO 9141-2 (Linha K)")
+}
+
 data class PairedBtDevice(
     val name: String,
     val address: String
@@ -78,9 +84,11 @@ data class InstalledApp(
 
 data class DashboardState(
     val obdMode: ObdConnectionMode = ObdConnectionMode.SIMULATION,
+    val obdProtocol: ObdProtocol = ObdProtocol.KWP_FAST,
     val simulationRunning: Boolean = true,
     val obdConnected: Boolean = true,
     val obdStatusText: String = "Modo Simulação ativo",
+    val obdLogs: List<String> = emptyList(),
     val selectedBtAddress: String? = null,
     val pairedDevices: List<PairedBtDevice> = emptyList(),
     val gear: Int = 3,

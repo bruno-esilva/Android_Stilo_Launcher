@@ -1,33 +1,40 @@
 package com.stilo.launcher.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stilo.launcher.domain.NavigationApp
 import com.stilo.launcher.domain.ObdConnectionMode
+import com.stilo.launcher.domain.ObdProtocol
 import com.stilo.launcher.domain.PairedBtDevice
 
 @Composable
 fun SettingsDialog(
     obdMode: ObdConnectionMode,
+    obdProtocol: ObdProtocol,
     obdStatusText: String,
+    obdLogs: List<String>,
     pairedDevices: List<PairedBtDevice>,
     selectedBtAddress: String?,
     currentNavApp: NavigationApp,
     onSelectSimulation: () -> Unit,
+    onSelectProtocol: (ObdProtocol) -> Unit,
     onConnectBluetooth: (String) -> Unit,
     onRefreshBluetooth: () -> Unit,
     onConnectUsb: () -> Unit,
+    onClearLogs: () -> Unit,
     onSwitchNavigationApp: () -> Unit,
     onSimulateWhatsApp: () -> Unit,
     onSimulateOverheat: () -> Unit,
@@ -42,7 +49,12 @@ fun SettingsDialog(
             Text("OBD2 & Configurações", color = Color.White, fontWeight = FontWeight.Bold)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "Status: $obdStatusText",
                     color = Color(0xFF26C6DA),
@@ -75,16 +87,41 @@ fun SettingsDialog(
                     )
                 }
 
-                // Lista de dispositivos Bluetooth pareados (ex.: OBDII)
+                // Seletor de protocolo ELM327 (Linha K / Auto)
+                Text(
+                    text = "Protocolo OBD2 (${obdProtocol.description}):",
+                    color = Color(0xFF9AA5B1),
+                    fontSize = 11.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ObdProtocol.entries.forEach { proto ->
+                        ModeChip(
+                            label = proto.shortLabel,
+                            selected = obdProtocol == proto,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSelectProtocol(proto) }
+                        )
+                    }
+                }
+
+                // Lista de dispositivos Bluetooth pareados
                 if (pairedDevices.isNotEmpty()) {
-                    Text("Dispositivos Bluetooth pareados (toque para conectar):", color = Color(0xFF9AA5B1), fontSize = 11.sp)
-                    LazyColumn(
+                    Text(
+                        text = "Dispositivos Bluetooth pareados (toque para conectar):",
+                        color = Color(0xFF9AA5B1),
+                        fontSize = 11.sp
+                    )
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 120.dp),
+                            .heightIn(max = 115.dp)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(pairedDevices, key = { it.address }) { dev ->
+                        pairedDevices.forEach { dev ->
                             val isSelected = dev.address == selectedBtAddress && obdMode == ObdConnectionMode.BLUETOOTH
                             Surface(
                                 onClick = { onConnectBluetooth(dev.address) },
@@ -102,6 +139,56 @@ fun SettingsDialog(
                                     Text(dev.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text(dev.address, color = Color(0xFF9AA5B1), fontSize = 10.sp)
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Mini-console de diagnóstico OBD2
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Console OBD2 (respostas brutas):", color = Color(0xFF9AA5B1), fontSize = 11.sp)
+                    if (obdLogs.isNotEmpty()) {
+                        TextButton(
+                            onClick = onClearLogs,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("Limpar", color = Color(0xFF26C6DA), fontSize = 11.sp)
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(105.dp)
+                        .background(Color(0xFF0B0E13), RoundedCornerShape(8.dp))
+                        .padding(8.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (obdLogs.isEmpty()) {
+                        Text(
+                            text = "Aguardando conexão Bluetooth/USB...",
+                            color = Color(0xFF607080),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            obdLogs.asReversed().forEach { line ->
+                                Text(
+                                    text = line,
+                                    color = if (line.contains("ERRO") || line.contains("NO DATA") || line.contains("UNABLE")) {
+                                        Color(0xFFFF8A80)
+                                    } else {
+                                        Color(0xFF80CBC4)
+                                    },
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 13.sp
+                                )
                             }
                         }
                     }

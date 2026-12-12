@@ -91,17 +91,21 @@ class MainActivity : ComponentActivity() {
             if (showSettings) {
                 SettingsDialog(
                     obdMode = state.obdMode,
+                    obdProtocol = state.obdProtocol,
                     obdStatusText = state.obdStatusText,
+                    obdLogs = state.obdLogs,
                     pairedDevices = state.pairedDevices,
                     selectedBtAddress = state.selectedBtAddress,
                     currentNavApp = state.navigation.app,
                     onSelectSimulation = viewModel::startSimulationMode,
+                    onSelectProtocol = viewModel::selectObdProtocol,
                     onConnectBluetooth = { address -> viewModel.connectBluetoothObd(address) },
                     onRefreshBluetooth = {
                         requestBluetoothPermissions()
                         viewModel.refreshPairedBluetoothDevices()
                     },
                     onConnectUsb = { requestUsbAndConnect() },
+                    onClearLogs = viewModel::clearObdLogs,
                     onSwitchNavigationApp = viewModel::toggleNavigationApp,
                     onSimulateWhatsApp = viewModel::triggerSimulatedWhatsApp,
                     onSimulateOverheat = viewModel::triggerOverheatAlertTest,

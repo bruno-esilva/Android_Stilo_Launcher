@@ -21,6 +21,7 @@ import com.stilo.launcher.domain.MediaState
 import com.stilo.launcher.domain.MetricType
 import com.stilo.launcher.domain.NavigationApp
 import com.stilo.launcher.domain.ObdConnectionMode
+import com.stilo.launcher.domain.ObdProtocol
 import com.stilo.launcher.domain.PairedBtDevice
 import com.stilo.launcher.domain.WhatsAppMessage
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
@@ -52,6 +54,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private var bannerJob: Job? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val logTimeFmt = SimpleDateFormat("HH:mm:ss", Locale("pt", "BR"))
 
     private val playlist = listOf(
         MediaState("Ainda Gosto Dela", "Skank", true, 0.35f),
@@ -101,6 +104,28 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun appendObdLog(entry: String) {
+        val line = "[${logTimeFmt.format(Date())}] $entry"
+        _state.update { current ->
+            current.copy(obdLogs = (current.obdLogs + line).takeLast(30))
+        }
+    }
+
+    fun clearObdLogs() {
+        _state.update { it.copy(obdLogs = emptyList()) }
+    }
+
+    fun selectObdProtocol(protocol: ObdProtocol) {
+        _state.update { it.copy(obdProtocol = protocol) }
+        appendObdLog("Protocolo selecionado: ${protocol.shortLabel}")
+        val cur = _state.value
+        when (cur.obdMode) {
+            ObdConnectionMode.BLUETOOTH -> cur.selectedBtAddress?.let { connectBluetoothObd(it) }
+            ObdConnectionMode.USB -> connectUsbObd()
+            ObdConnectionMode.SIMULATION -> Unit
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun refreshPairedBluetoothDevices() {
         val btManager = getApplication<Application>().getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -141,6 +166,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun emptyMetrics(): Map<MetricType, String> =
+        MetricType.entries.associateWith { "--" }
+
     fun connectBluetoothObd(address: String) {
         val btManager = getApplication<Application>().getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = btManager?.adapter
@@ -149,6 +177,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
+        val protocol = _state.value.obdProtocol
         telemetryJob?.cancel()
         _state.update {
             it.copy(
@@ -156,32 +185,41 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 simulationRunning = false,
                 selectedBtAddress = address,
                 obdConnected = false,
-                obdStatusText = "Conectando via Bluetooth..."
+                obdStatusText = "Conectando via Bluetooth...",
+                rpm = 0,
+                speedKmh = 0,
+                gear = 0,
+                values = emptyMetrics()
             )
         }
 
         val transport = BluetoothObdTransport(adapter, address)
         telemetryJob = viewModelScope.launch {
-            obdEngine.stream(transport).collect { update ->
+            obdEngine.stream(transport, protocol).collect { update ->
                 applyObdUpdate(update)
             }
         }
     }
 
     fun connectUsbObd() {
+        val protocol = _state.value.obdProtocol
         telemetryJob?.cancel()
         _state.update {
             it.copy(
                 obdMode = ObdConnectionMode.USB,
                 simulationRunning = false,
                 obdConnected = false,
-                obdStatusText = "Procurando ELM327 USB..."
+                obdStatusText = "Procurando ELM327 USB...",
+                rpm = 0,
+                speedKmh = 0,
+                gear = 0,
+                values = emptyMetrics()
             )
         }
 
         val transport = UsbObdTransport(getApplication())
         telemetryJob = viewModelScope.launch {
-            obdEngine.stream(transport).collect { update ->
+            obdEngine.stream(transport, protocol).collect { update ->
                 applyObdUpdate(update)
             }
         }
@@ -196,6 +234,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                         obdStatusText = update.message
                     )
                 }
+            }
+            is ObdUpdate.Log -> {
+                appendObdLog(update.entry)
             }
             is ObdUpdate.Telemetry -> {
                 _state.update { current ->

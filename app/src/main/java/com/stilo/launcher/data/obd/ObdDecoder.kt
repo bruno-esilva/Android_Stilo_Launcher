@@ -4,8 +4,20 @@ import java.util.Locale
 
 object ObdDecoder {
 
+    private val errorTokens = listOf("NO DATA", "UNABLE TO CONNECT", "ERROR", "STOPPED", "CAN ERROR", "?")
+
+    fun isErrorResponse(raw: String): Boolean {
+        val up = raw.uppercase(Locale.US)
+        return up.isBlank() || errorTokens.any { up.contains(it) }
+    }
+
     private fun extractPayloadBytes(raw: String, modeHex: String, pidHex: String): List<Int>? {
-        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (isErrorResponse(raw)) return null
+        val cleanedText = raw.uppercase(Locale.US)
+            .replace("SEARCHING...", "")
+            .replace("BUS INIT:", "")
+            .replace("OK", "")
+        val clean = cleanedText.replace(Regex("[^0-9A-F]"), "")
         val header = modeHex + pidHex
         val idx = clean.indexOf(header)
         if (idx < 0) return null
@@ -18,6 +30,10 @@ object ObdDecoder {
             i += 2
         }
         return bytes
+    }
+
+    fun isHandshakeValid(raw: String): Boolean {
+        return extractPayloadBytes(raw, "41", "00") != null
     }
 
     fun decodeRpm(raw: String): Int? {
