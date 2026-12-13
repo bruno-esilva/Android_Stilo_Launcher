@@ -90,6 +90,7 @@ data class DashboardState(
     val obdConnected: Boolean = true,
     val obdStatusText: String = "Modo Simulação ativo",
     val obdLogs: List<String> = emptyList(),
+    val isScanning21xx: Boolean = false,
     val selectedBtAddress: String? = null,
     val pairedDevices: List<PairedBtDevice> = emptyList(),
     val gear: Int = 3,

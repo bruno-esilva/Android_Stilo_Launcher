@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
                     obdProtocol = state.obdProtocol,
                     obdStatusText = state.obdStatusText,
                     obdLogs = state.obdLogs,
+                    isScanning21xx = state.isScanning21xx,
                     pairedDevices = state.pairedDevices,
                     selectedBtAddress = state.selectedBtAddress,
                     currentNavApp = state.navigation.app,
@@ -105,6 +106,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.refreshPairedBluetoothDevices()
                     },
                     onConnectUsb = { requestUsbAndConnect() },
+                    onScan21xx = viewModel::requestScan21xx,
                     onClearLogs = viewModel::clearObdLogs,
                     onSwitchNavigationApp = viewModel::toggleNavigationApp,
                     onSimulateWhatsApp = viewModel::triggerSimulatedWhatsApp,

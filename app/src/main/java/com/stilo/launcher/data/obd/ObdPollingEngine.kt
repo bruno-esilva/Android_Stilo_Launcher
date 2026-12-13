@@ -10,10 +10,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class ObdUpdate {
     data class Status(val connected: Boolean, val message: String) : ObdUpdate()
     data class Log(val entry: String) : ObdUpdate()
+    data class ScanState(val scanning: Boolean) : ObdUpdate()
     data class Telemetry(
         val rpm: Int?,
         val speedKmh: Int?,
@@ -23,7 +25,12 @@ sealed class ObdUpdate {
 
 class ObdPollingEngine {
 
-    fun stream(transport: ObdTransport, protocol: ObdProtocol): Flow<ObdUpdate> = flow {
+    fun stream(
+        transport: ObdTransport,
+        protocol: ObdProtocol,
+        scan21xxTrigger: AtomicBoolean
+    ): Flow<ObdUpdate> = flow {
+        emit(ObdUpdate.ScanState(false))
         emit(ObdUpdate.Status(false, "Conectando ao ELM327..."))
         emit(ObdUpdate.Log("Abrindo canal (${protocol.shortLabel})..."))
 
@@ -60,7 +67,7 @@ class ObdPollingEngine {
             }
 
             if (protocol == ObdProtocol.FIAT_KWP) {
-                runFiatKwpSession(transport, metrics, ::exec, { emit(it) })
+                runFiatKwpSession(transport, metrics, scan21xxTrigger, ::exec, { emit(it) })
             } else {
                 runStandardObdSession(transport, protocol, metrics, ::exec, { emit(it) })
             }
@@ -73,6 +80,7 @@ class ObdPollingEngine {
             emit(ObdUpdate.Log("ERRO: $msg"))
             emit(ObdUpdate.Status(false, "Erro OBD2: $msg"))
         } finally {
+            emit(ObdUpdate.ScanState(false))
             transport.close()
         }
     }.flowOn(Dispatchers.IO)
@@ -80,6 +88,7 @@ class ObdPollingEngine {
     private suspend fun runFiatKwpSession(
         transport: ObdTransport,
         metrics: MutableMap<MetricType, String>,
+        scan21xxTrigger: AtomicBoolean,
         exec: suspend (String, Long, Boolean) -> String,
         emitUpdate: suspend (ObdUpdate) -> Unit
     ) {
@@ -101,18 +110,12 @@ class ObdPollingEngine {
         }
 
         if (sessionOpen) {
-            emitUpdate(ObdUpdate.Status(true, "Fiat KWP: sessão aberta!"))
-            // Sondagem inicial de identificação e blocos de leitura da ECU
+            emitUpdate(ObdUpdate.Status(true, "Fiat KWP conectado (55194067)"))
             exec("1A80", 2500L, true)
             delay(200L)
-            exec("2101", 2500L, true)
-            delay(200L)
-            exec("2102", 2500L, true)
-            delay(200L)
-            exec("0100", 2500L, true)
         } else {
             emitUpdate(ObdUpdate.Status(true, "Fiat KWP: sem resposta no ATFI/ATSI"))
-            emitUpdate(ObdUpdate.Log("Confira se a ignição está em MAR e envie o log"))
+            emitUpdate(ObdUpdate.Log("Confira se a ignição está em MAR"))
         }
 
         var lastRpm: Int? = null
@@ -120,22 +123,50 @@ class ObdPollingEngine {
         var cycle = 0
 
         while (currentCoroutineContext().isActive && transport.isConnected) {
-            val shouldLog = cycle < 2 || cycle % 20 == 0
-
-            // Mantém a sessão KWP viva (TesterPresent)
-            if (sessionOpen) {
-                exec("3E", 1800L, shouldLog)
-                delay(180L)
+            // Verifica se o usuário solicitou a varredura completa 21 00..21 FF
+            if (scan21xxTrigger.compareAndSet(true, false)) {
+                runKwp21Scanner(transport, exec, emitUpdate)
+                continue
             }
 
-            // Testa se a ECU responde PIDs padrão após abrir sessão KWP
-            val rpmRaw = exec("010C", 2000L, shouldLog)
-            ObdDecoder.decodeRpm(rpmRaw)?.let { lastRpm = it }
-            delay(180L)
+            val shouldLog = cycle < 2 || cycle % 25 == 0
 
-            if (cycle % 4 == 0) {
-                val batt = exec("ATRV", 1800L, false)
-                ObdDecoder.decodeBatteryVoltage(batt)?.let { metrics[MetricType.BATTERY_VOLTAGE] = it }
+            // Mantém sessão KWP ativa periodicamente
+            if (sessionOpen && cycle % 4 == 0) {
+                exec("3E", 1600L, shouldLog)
+                delay(120L)
+            }
+
+            // PIDs KWP2000 21 XX (substituindo 010C / 010D)
+            val rpmRaw = exec("2130", 1600L, shouldLog)
+            ObdDecoder.decodeKwp21Rpm(rpmRaw, "30")?.let { lastRpm = it }
+            delay(140L)
+
+            val spdRaw = exec("2136", 1600L, shouldLog)
+            ObdDecoder.decodeKwp21Speed(spdRaw, "36")?.let { lastSpeed = it }
+            delay(140L)
+
+            when (cycle % 5) {
+                0 -> {
+                    val r = exec("2134", 1600L, shouldLog)
+                    ObdDecoder.decodeKwp21CoolantTemp(r, "34")?.let { metrics[MetricType.COOLANT_TEMP] = it.toString() }
+                }
+                1 -> {
+                    val r = exec("ATRV", 1600L, false)
+                    ObdDecoder.decodeBatteryVoltage(r)?.let { metrics[MetricType.BATTERY_VOLTAGE] = it }
+                }
+                2 -> {
+                    val r = exec("2132", 1600L, shouldLog)
+                    ObdDecoder.decodeKwp21EngineLoad(r, "32")?.let { metrics[MetricType.ENGINE_LOAD] = it.toString() }
+                }
+                3 -> {
+                    val r = exec("2135", 1600L, shouldLog)
+                    ObdDecoder.decodeKwp21IntakeTemp(r, "35")?.let { metrics[MetricType.INTAKE_TEMP] = it.toString() }
+                }
+                4 -> {
+                    val r = exec("2138", 1600L, shouldLog)
+                    ObdDecoder.decodeKwp21Throttle(r, "38")?.let { metrics[MetricType.THROTTLE_POS] = it.toString() }
+                }
             }
 
             emitUpdate(
@@ -145,8 +176,50 @@ class ObdPollingEngine {
                     metrics = metrics.toMap()
                 )
             )
+
             cycle++
-            delay(350L)
+            delay(200L)
+        }
+    }
+
+    private suspend fun runKwp21Scanner(
+        transport: ObdTransport,
+        exec: suspend (String, Long, Boolean) -> String,
+        emitUpdate: suspend (ObdUpdate) -> Unit
+    ) {
+        emitUpdate(ObdUpdate.ScanState(true))
+        emitUpdate(ObdUpdate.Log("=== Iniciando varredura 21 00 até 21 FF ==="))
+        var foundCount = 0
+
+        try {
+            // Garante sessão viva antes de começar
+            exec("3E", 1500L, false)
+            delay(100L)
+
+            for (id in 0x00..0xFF) {
+                if (!currentCoroutineContext().isActive || !transport.isConnected) break
+
+                val pidHex = String.format(Locale.US, "%02X", id)
+                if (id % 16 == 0) {
+                    emitUpdate(ObdUpdate.Status(true, "Varrendo 21 XX ($id/255) — $foundCount encontrados"))
+                    if (id > 0) {
+                        exec("3E", 1200L, false)
+                        delay(60L)
+                    }
+                }
+
+                val res = exec("21$pidHex", 650L, false)
+                if (ObdDecoder.isPositiveKwp21Response(res, pidHex)) {
+                    foundCount++
+                    emitUpdate(ObdUpdate.Log("OK 21$pidHex -> $res"))
+                }
+                delay(35L)
+            }
+
+            emitUpdate(ObdUpdate.Log("=== Varredura concluída: $foundCount PIDs 21 XX ativos ==="))
+            emitUpdate(ObdUpdate.Status(true, "Varredura concluída ($foundCount PIDs 21 XX)"))
+        } finally {
+            emitUpdate(ObdUpdate.ScanState(false))
         }
     }
 

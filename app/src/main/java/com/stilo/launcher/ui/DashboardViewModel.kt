@@ -36,12 +36,14 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsStore = CardPrefsStore(application)
     private val simulator = TelemetrySimulator()
     private val obdEngine = ObdPollingEngine()
+    private val scan21xxTrigger = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = _state.asStateFlow()
@@ -107,12 +109,27 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private fun appendObdLog(entry: String) {
         val line = "[${logTimeFmt.format(Date())}] $entry"
         _state.update { current ->
-            current.copy(obdLogs = (current.obdLogs + line).takeLast(30))
+            current.copy(obdLogs = (current.obdLogs + line).takeLast(150))
         }
     }
 
     fun clearObdLogs() {
         _state.update { it.copy(obdLogs = emptyList()) }
+    }
+
+    fun requestScan21xx() {
+        val cur = _state.value
+        if (cur.obdMode == ObdConnectionMode.SIMULATION) {
+            appendObdLog("Conecte no ELM327 (Bluetooth ou USB) antes de varrer 21 XX")
+            return
+        }
+        if (cur.obdProtocol != ObdProtocol.FIAT_KWP) {
+            appendObdLog("Selecione o protocolo Fiat KWP antes de varrer 21 XX")
+            return
+        }
+        if (cur.isScanning21xx) return
+        scan21xxTrigger.set(true)
+        appendObdLog("Varredura 21 00..21 FF enfileirada (aguarde ~25s)...")
     }
 
     fun selectObdProtocol(protocol: ObdProtocol) {
@@ -195,7 +212,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
         val transport = BluetoothObdTransport(adapter, address)
         telemetryJob = viewModelScope.launch {
-            obdEngine.stream(transport, protocol).collect { update ->
+            obdEngine.stream(transport, protocol, scan21xxTrigger).collect { update ->
                 applyObdUpdate(update)
             }
         }
@@ -219,7 +236,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
         val transport = UsbObdTransport(getApplication())
         telemetryJob = viewModelScope.launch {
-            obdEngine.stream(transport, protocol).collect { update ->
+            obdEngine.stream(transport, protocol, scan21xxTrigger).collect { update ->
                 applyObdUpdate(update)
             }
         }
@@ -237,6 +254,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             }
             is ObdUpdate.Log -> {
                 appendObdLog(update.entry)
+            }
+            is ObdUpdate.ScanState -> {
+                _state.update { it.copy(isScanning21xx = update.scanning) }
             }
             is ObdUpdate.Telemetry -> {
                 _state.update { current ->

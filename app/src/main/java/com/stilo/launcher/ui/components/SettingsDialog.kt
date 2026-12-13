@@ -1,5 +1,6 @@
 package com.stilo.launcher.ui.components
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,6 +30,7 @@ fun SettingsDialog(
     obdProtocol: ObdProtocol,
     obdStatusText: String,
     obdLogs: List<String>,
+    isScanning21xx: Boolean,
     pairedDevices: List<PairedBtDevice>,
     selectedBtAddress: String?,
     currentNavApp: NavigationApp,
@@ -34,6 +39,7 @@ fun SettingsDialog(
     onConnectBluetooth: (String) -> Unit,
     onRefreshBluetooth: () -> Unit,
     onConnectUsb: () -> Unit,
+    onScan21xx: () -> Unit,
     onClearLogs: () -> Unit,
     onSwitchNavigationApp: () -> Unit,
     onSimulateWhatsApp: () -> Unit,
@@ -42,6 +48,9 @@ fun SettingsDialog(
     onOpenAndroidSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF151A22),
@@ -87,7 +96,7 @@ fun SettingsDialog(
                     )
                 }
 
-                // Seletor de protocolo ELM327 (Linha K / Auto)
+                // Seletor de protocolo ELM327 (Fiat KWP / OBD2)
                 Text(
                     text = "Protocolo OBD2 (${obdProtocol.description}):",
                     color = Color(0xFF9AA5B1),
@@ -121,7 +130,7 @@ fun SettingsDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 115.dp)
+                            .heightIn(max = 110.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -148,6 +157,28 @@ fun SettingsDialog(
                     }
                 }
 
+                // Botão de varredura completa 21 00..21 FF
+                val canScan = obdMode != ObdConnectionMode.SIMULATION &&
+                    obdProtocol == ObdProtocol.FIAT_KWP &&
+                    !isScanning21xx
+                Button(
+                    onClick = onScan21xx,
+                    enabled = canScan,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF26C6DA),
+                        disabledContainerColor = Color(0xFF1F2633)
+                    )
+                ) {
+                    Text(
+                        text = if (isScanning21xx) "Varrendo 21 00..21 FF..." else "Varrer PIDs 21 XX (ECU Fiat)",
+                        color = if (canScan) Color(0xFF0B0E13) else Color(0xFF9AA5B1),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
                 // Mini-console de diagnóstico OBD2
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -156,18 +187,29 @@ fun SettingsDialog(
                 ) {
                     Text("Console OBD2 (respostas brutas):", color = Color(0xFF9AA5B1), fontSize = 11.sp)
                     if (obdLogs.isNotEmpty()) {
-                        TextButton(
-                            onClick = onClearLogs,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) {
-                            Text("Limpar", color = Color(0xFF26C6DA), fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(obdLogs.joinToString("\n")))
+                                    Toast.makeText(context, "Log copiado!", Toast.LENGTH_SHORT).show()
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("Copiar", color = Color(0xFF69F0AE), fontSize = 11.sp)
+                            }
+                            TextButton(
+                                onClick = onClearLogs,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("Limpar", color = Color(0xFF26C6DA), fontSize = 11.sp)
+                            }
                         }
                     }
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(135.dp)
+                        .height(155.dp)
                         .background(Color(0xFF0B0E13), RoundedCornerShape(8.dp))
                         .padding(8.dp)
                         .verticalScroll(rememberScrollState())
@@ -182,13 +224,14 @@ fun SettingsDialog(
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             obdLogs.asReversed().forEach { line ->
+                                val lineColor = when {
+                                    line.contains("OK 21") || line.contains("concluída") -> Color(0xFF69F0AE)
+                                    line.contains("ERRO") || line.contains("NO DATA") || line.contains("UNABLE") || line.contains("7F") -> Color(0xFFFF8A80)
+                                    else -> Color(0xFF80CBC4)
+                                }
                                 Text(
                                     text = line,
-                                    color = if (line.contains("ERRO") || line.contains("NO DATA") || line.contains("UNABLE")) {
-                                        Color(0xFFFF8A80)
-                                    } else {
-                                        Color(0xFF80CBC4)
-                                    },
+                                    color = lineColor,
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     lineHeight = 13.sp
