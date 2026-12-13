@@ -14,6 +14,8 @@ import com.stilo.launcher.data.obd.ObdUpdate
 import com.stilo.launcher.data.obd.UsbObdTransport
 import com.stilo.launcher.data.preferences.CardPrefsStore
 import com.stilo.launcher.data.simulation.TelemetrySimulator
+import com.stilo.launcher.data.system.SystemIntegrationBridge
+import com.stilo.launcher.domain.DtcItem
 import com.stilo.launcher.domain.DashboardState
 import com.stilo.launcher.domain.InstalledApp
 import com.stilo.launcher.domain.ManeuverDirection
@@ -86,6 +88,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         initTts(application)
         observeSavedSlots()
+        observeSystemIntegrations()
         startSimulationMode()
         startNavigationSimulation()
         startMediaProgressTicker()
@@ -101,11 +104,104 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun observeSystemIntegrations() {
+        viewModelScope.launch {
+            SystemIntegrationBridge.listenerConnected.collect { connected ->
+                _state.update { it.copy(notificationSyncEnabled = connected) }
+            }
+        }
+        viewModelScope.launch {
+            SystemIntegrationBridge.liveMedia.collect { live ->
+                if (live != null) {
+                    _state.update { it.copy(media = live) }
+                } else if (_state.value.media.isLiveSynced) {
+                    _state.update { it.copy(media = MediaState()) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            SystemIntegrationBridge.liveNavigation.collect { liveNav ->
+                if (liveNav != null) {
+                    _state.update { it.copy(navigation = liveNav) }
+                } else if (_state.value.navigation.isLiveSynced) {
+                    _state.update { current ->
+                        current.copy(
+                            navigation = current.navigation.copy(
+                                isLiveSynced = false,
+                                isActive = false,
+                                distanceToManeuver = "--",
+                                nextInstruction = "Sem rota ativa — toque para abrir",
+                                eta = "--:--",
+                                remainingDistance = "--",
+                                remainingMinutes = 0
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            SystemIntegrationBridge.incomingWhatsApp.collect { msg ->
+                if (!isWhatsAppSenderAllowed(msg.sender)) return@collect
+                _state.update { current ->
+                    current.copy(
+                        messages = listOf(msg) + current.messages.take(4),
+                        activeBanner = msg
+                    )
+                }
+                bannerJob?.cancel()
+                bannerJob = viewModelScope.launch {
+                    delay(6500L)
+                    dismissBanner()
+                }
+            }
+        }
+    }
+
     private fun observeSavedSlots() {
         viewModelScope.launch {
             prefsStore.selectedSlots.collect { slots ->
                 _state.update { it.copy(selectedSlots = slots) }
             }
+        }
+        viewModelScope.launch {
+            prefsStore.whatsappFilterEnabled.collect { enabled ->
+                _state.update { it.copy(whatsappFilterEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.whatsappAllowedContacts.collect { contacts ->
+                _state.update { it.copy(whatsappAllowedContacts = contacts) }
+            }
+        }
+    }
+
+    private fun isWhatsAppSenderAllowed(sender: String): Boolean {
+        val cur = _state.value
+        if (!cur.whatsappFilterEnabled) return true
+        val allowed = cur.whatsappAllowedContacts
+        if (allowed.isEmpty()) return false
+        val normalizedSender = sender.trim().lowercase(Locale("pt", "BR"))
+        return allowed.any { contact ->
+            normalizedSender.contains(contact.trim().lowercase(Locale("pt", "BR")))
+        }
+    }
+
+    fun setWhatsAppFilterEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsStore.setWhatsAppFilterEnabled(enabled)
+        }
+    }
+
+    fun addWhatsAppAllowedContact(name: String) {
+        viewModelScope.launch {
+            prefsStore.addWhatsAppAllowedContact(name)
+        }
+    }
+
+    fun removeWhatsAppAllowedContact(name: String) {
+        viewModelScope.launch {
+            prefsStore.removeWhatsAppAllowedContact(name)
         }
     }
 
@@ -358,6 +454,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 val etaCal = Calendar.getInstance().apply { add(Calendar.MINUTE, minutesLeft) }
                 val progress = 1f - (metersLeft.toFloat() / currentStep.startMeters.toFloat()).coerceIn(0f, 1f)
 
+                if (_state.value.navigation.isLiveSynced || _state.value.notificationSyncEnabled) {
+                    delay(1500L)
+                    continue
+                }
                 _state.update { current ->
                     current.copy(
                         navigation = current.navigation.copy(
@@ -457,17 +557,43 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun togglePlayPause() {
-        _state.update { it.copy(media = it.media.copy(isPlaying = !it.media.isPlaying)) }
+        val dispatched = SystemIntegrationBridge.sendPlayPause(getApplication())
+        if (!dispatched || !_state.value.media.isLiveSynced) {
+            _state.update { it.copy(media = it.media.copy(isPlaying = !it.media.isPlaying)) }
+        }
     }
 
     fun nextTrack() {
-        currentTrackIndex = (currentTrackIndex + 1) % playlist.size
-        _state.update { it.copy(media = playlist[currentTrackIndex]) }
+        val dispatched = SystemIntegrationBridge.sendNextTrack(getApplication())
+        if (!dispatched && !_state.value.media.isLiveSynced) {
+            currentTrackIndex = (currentTrackIndex + 1) % playlist.size
+            _state.update { it.copy(media = playlist[currentTrackIndex]) }
+        }
     }
 
     fun prevTrack() {
-        currentTrackIndex = if (currentTrackIndex - 1 < 0) playlist.lastIndex else currentTrackIndex - 1
-        _state.update { it.copy(media = playlist[currentTrackIndex]) }
+        val dispatched = SystemIntegrationBridge.sendPrevTrack(getApplication())
+        if (!dispatched && !_state.value.media.isLiveSynced) {
+            currentTrackIndex = if (currentTrackIndex - 1 < 0) playlist.lastIndex else currentTrackIndex - 1
+            _state.update { it.copy(media = playlist[currentTrackIndex]) }
+        }
+    }
+
+    fun triggerSimulatedDtcTest() {
+        val sample = listOf(
+            DtcItem("P0105", "Presente (Teste)", "Sensor de pressão absoluta (MAP)"),
+            DtcItem("P0300", "Intermitente (Teste)", "Falha de ignição aleatória/múltiplos cilindros")
+        )
+        _state.update {
+            it.copy(
+                dtcCodes = sample,
+                dtcStatusMessage = "${sample.size} erro(s) simulado(s) no painel"
+            )
+        }
+    }
+
+    fun clearSimulatedDtcs() {
+        _state.update { it.copy(dtcCodes = emptyList(), dtcStatusMessage = null) }
     }
 
     fun loadInstalledApps() {

@@ -12,8 +12,8 @@ android {
         applicationId = "com.stilo.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.9.0-stilo-ecu-dtc-fuel"
+        versionCode = 11
+        versionName = "0.11.0-whatsapp-filter"
     }
 
     buildTypes {

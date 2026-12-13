@@ -60,6 +60,7 @@ enum class ManeuverDirection {
 data class NavigationPreviewState(
     val app: NavigationApp = NavigationApp.WAZE,
     val isActive: Boolean = true,
+    val isLiveSynced: Boolean = false,
     val nextInstruction: String = "Vire à direita na Av. Radial Leste",
     val distanceToManeuver: String = "350 m",
     val eta: String = "14:52",
@@ -77,10 +78,12 @@ data class WhatsAppMessage(
 )
 
 data class MediaState(
-    val title: String = "Ainda Gosto Dela",
-    val artist: String = "Skank",
-    val isPlaying: Boolean = true,
-    val progress: Float = 0.35f
+    val title: String = "Nenhuma mídia ativa",
+    val artist: String = "Toque Play ou abra seu player",
+    val isPlaying: Boolean = false,
+    val progress: Float = 0f,
+    val isLiveSynced: Boolean = false,
+    val sourcePackage: String? = null
 )
 
 data class InstalledApp(
@@ -100,6 +103,9 @@ data class DashboardState(
     val isReadingDtcs: Boolean = false,
     val dtcStatusMessage: String? = null,
     val dtcCodes: List<DtcItem> = emptyList(),
+    val notificationSyncEnabled: Boolean = false,
+    val whatsappFilterEnabled: Boolean = false,
+    val whatsappAllowedContacts: List<String> = emptyList(),
     val selectedBtAddress: String? = null,
     val pairedDevices: List<PairedBtDevice> = emptyList(),
     val gear: Int = 3,
@@ -120,7 +126,10 @@ data class DashboardState(
     val selectedSlots: List<MetricType> = listOf(
         MetricType.COOLANT_TEMP,
         MetricType.BATTERY_VOLTAGE,
-        MetricType.ENGINE_LOAD
+        MetricType.ENGINE_LOAD,
+        MetricType.INSTANT_FUEL,
+        MetricType.AVG_FUEL,
+        MetricType.THROTTLE_POS
     ),
     val media: MediaState = MediaState(),
     val navigation: NavigationPreviewState = NavigationPreviewState(),

@@ -98,6 +98,9 @@ class MainActivity : ComponentActivity() {
                     isReadingDtcs = state.isReadingDtcs,
                     dtcStatusMessage = state.dtcStatusMessage,
                     dtcCodes = state.dtcCodes,
+                    notificationSyncEnabled = state.notificationSyncEnabled,
+                    whatsappFilterEnabled = state.whatsappFilterEnabled,
+                    whatsappAllowedContacts = state.whatsappAllowedContacts,
                     pairedDevices = state.pairedDevices,
                     selectedBtAddress = state.selectedBtAddress,
                     currentNavApp = state.navigation.app,
@@ -118,6 +121,17 @@ class MainActivity : ComponentActivity() {
                     onSimulateWhatsApp = viewModel::triggerSimulatedWhatsApp,
                     onSimulateOverheat = viewModel::triggerOverheatAlertTest,
                     onResetCards = viewModel::resetCardsToDefault,
+                    onOpenNotificationAccess = {
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }.onFailure {
+                            startActivity(Intent(Settings.ACTION_SETTINGS))
+                        }
+                    },
+                    onToggleWhatsAppFilter = viewModel::setWhatsAppFilterEnabled,
+                    onAddWhatsAppContact = viewModel::addWhatsAppAllowedContact,
+                    onRemoveWhatsAppContact = viewModel::removeWhatsAppAllowedContact,
+                    onSimulateDtc = viewModel::triggerSimulatedDtcTest,
                     onOpenAndroidSettings = {
                         startActivity(Intent(Settings.ACTION_SETTINGS))
                     },

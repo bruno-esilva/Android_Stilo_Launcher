@@ -175,6 +175,19 @@ class ObdPollingEngine {
                 metrics[MetricType.THROTTLE_POS] = it.toString()
             }
             delay(90L)
+
+            // Leitura automática inicial de erros (DTC) para exibir alerta no painel principal
+            val initialDtcRaw = exec("1800FF00", 2800L, true)
+            ObdDecoder.decodeKwp18Dtcs(initialDtcRaw)?.let { dtcs ->
+                emitUpdate(
+                    ObdUpdate.DtcState(
+                        reading = false,
+                        dtcs = dtcs,
+                        message = if (dtcs.isEmpty()) "Nenhum erro encontrado na ECU" else "${dtcs.size} erro(s) ativo(s) na ECU"
+                    )
+                )
+            }
+            delay(90L)
         } else {
             emitUpdate(ObdUpdate.Status(true, "Fiat KWP: sem resposta no ATFI/ATSI"))
             emitUpdate(ObdUpdate.Log("Confira se a ignição está em MAR"))

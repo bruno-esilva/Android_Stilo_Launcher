@@ -35,6 +35,9 @@ fun SettingsDialog(
     isReadingDtcs: Boolean,
     dtcStatusMessage: String?,
     dtcCodes: List<DtcItem>,
+    notificationSyncEnabled: Boolean,
+    whatsappFilterEnabled: Boolean,
+    whatsappAllowedContacts: List<String>,
     pairedDevices: List<PairedBtDevice>,
     selectedBtAddress: String?,
     currentNavApp: NavigationApp,
@@ -52,12 +55,18 @@ fun SettingsDialog(
     onSimulateWhatsApp: () -> Unit,
     onSimulateOverheat: () -> Unit,
     onResetCards: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onToggleWhatsAppFilter: (Boolean) -> Unit,
+    onAddWhatsAppContact: (String) -> Unit,
+    onRemoveWhatsAppContact: (String) -> Unit,
+    onSimulateDtc: () -> Unit,
     onOpenAndroidSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var showConfirmClearDtc by remember { mutableStateOf(false) }
+    var newContactInput by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -334,6 +343,147 @@ fun SettingsDialog(
                     }
                 }
 
+                // Sincronização de Mídia e Mapas (Acesso a Notificações)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (notificationSyncEnabled) Color(0xFF25D366).copy(alpha = 0.14f) else Color(0xFFFFB300).copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, if (notificationSyncEnabled) Color(0xFF25D366) else Color(0xFFFFB300))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mídia, Waze/Maps e WhatsApp",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (notificationSyncEnabled) "Sincronização ao vivo ativa" else "Ative o Acesso a Notificações",
+                                color = if (notificationSyncEnabled) Color(0xFF69F0AE) else Color(0xFFFFD54F),
+                                fontSize = 10.sp
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                onOpenNotificationAccess()
+                                onDismiss()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = if (notificationSyncEnabled) "Abrir" else "Ativar",
+                                color = Color(0xFF26C6DA),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // Filtro de contatos permitidos no WhatsApp
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF1B222D),
+                    border = BorderStroke(1.dp, if (whatsappFilterEnabled) Color(0xFF25D366) else Color(0xFF283140))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Filtro de Contatos (WhatsApp)",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (whatsappFilterEnabled) "Exibindo apenas contatos da lista" else "Exibindo todas as mensagens",
+                                    color = Color(0xFF9AA5B1),
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Switch(
+                                checked = whatsappFilterEnabled,
+                                onCheckedChange = onToggleWhatsAppFilter
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = newContactInput,
+                                onValueChange = { newContactInput = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                placeholder = {
+                                    Text("Nome do contato (ex: Daniel)", color = Color(0xFF607080), fontSize = 11.sp)
+                                },
+                                textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 12.sp)
+                            )
+                            Button(
+                                onClick = {
+                                    val clean = newContactInput.trim()
+                                    if (clean.isNotEmpty()) {
+                                        onAddWhatsAppContact(clean)
+                                        newContactInput = ""
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                            ) {
+                                Text("Add", color = Color(0xFF0B0E13), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (whatsappAllowedContacts.isEmpty()) {
+                            Text(
+                                text = "Nenhum contato na lista. Adicione os nomes exatos ou parciais que deseja receber.",
+                                color = Color(0xFF788596),
+                                fontSize = 10.sp
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                whatsappAllowedContacts.forEach { contact ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(Color(0xFF121720), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(contact, color = Color.White, fontSize = 12.sp)
+                                        TextButton(
+                                            onClick = { onRemoveWhatsAppContact(contact) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("Remover", color = Color(0xFFFF8A80), fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = Color(0xFF283140))
 
                 OutlinedButton(
@@ -375,6 +525,18 @@ fun SettingsDialog(
                     ) {
                         Text("Alerta 104°C", color = Color(0xFFE53935), fontSize = 11.sp)
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        onSimulateDtc()
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFFB300))
+                ) {
+                    Text("Testar Alerta de Erro no Painel", color = Color(0xFFFFB300), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Row(

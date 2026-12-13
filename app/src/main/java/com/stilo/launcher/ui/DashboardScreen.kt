@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stilo.launcher.R
 import com.stilo.launcher.domain.DashboardState
+import com.stilo.launcher.domain.DtcItem
 import com.stilo.launcher.domain.ManeuverDirection
 import com.stilo.launcher.domain.MediaState
 import com.stilo.launcher.domain.MetricType
@@ -107,7 +108,8 @@ fun DashboardScreen(
                     .weight(0.54f)
                     .fillMaxHeight(),
                 state = state,
-                onCardLongClick = { index -> editingSlotIndex = index }
+                onCardLongClick = { index -> editingSlotIndex = index },
+                onDtcClick = onOpenSettings
             )
 
             // 3. COLUNA DE CONTEXTO DIREITA (~35%) — Mídia compacta + Mapas + WhatsApp
@@ -118,6 +120,7 @@ fun DashboardScreen(
                 media = state.media,
                 navigation = state.navigation,
                 messages = state.messages,
+                whatsappFilterEnabled = state.whatsappFilterEnabled,
                 onPlayPause = onPlayPause,
                 onNextTrack = onNextTrack,
                 onPrevTrack = onPrevTrack,
@@ -249,7 +252,7 @@ private fun LeftDock(
                 Text(
                     text = timeText,
                     color = Color.White,
-                    fontSize = 21.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
@@ -324,7 +327,8 @@ private fun DockButton(icon: ImageVector, tint: Color, onClick: () -> Unit) {
 private fun TelemetryCenter(
     modifier: Modifier,
     state: DashboardState,
-    onCardLongClick: (Int) -> Unit
+    onCardLongClick: (Int) -> Unit,
+    onDtcClick: () -> Unit
 ) {
     Column(
         modifier = modifier.padding(horizontal = 4.dp),
@@ -337,7 +341,7 @@ private fun TelemetryCenter(
             redlineRpm = state.redlineRpm,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(74.dp)
+                .height(62.dp)
         )
 
         Column(
@@ -349,26 +353,35 @@ private fun TelemetryCenter(
                 Text(
                     text = state.speedKmh.toString(),
                     color = Color.White,
-                    fontSize = 66.sp,
+                    fontSize = 54.sp,
                     fontWeight = FontWeight.Black,
                     fontStyle = FontStyle.Italic,
-                    lineHeight = 66.sp
+                    lineHeight = 54.sp
                 )
                 Spacer(Modifier.width(6.dp))
-                Column(modifier = Modifier.padding(bottom = 10.dp)) {
-                    Text("km/h", color = Color(0xFF9AA5B1), fontSize = 18.sp)
+                Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                    Text("km/h", color = Color(0xFF9AA5B1), fontSize = 16.sp)
                     Text(
                         text = if (state.gear == 0) "N" else "${state.gear}ª",
                         color = AccentCyan,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
+            // Alerta de erros (DTC) da ECU logo abaixo da velocidade e acima do carro
+            if (state.dtcCodes.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                DtcAlertStrip(
+                    dtcs = state.dtcCodes,
+                    onClick = onDtcClick
+                )
+            }
+
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.90f)
+                    .fillMaxWidth(0.88f)
                     .weight(1f)
                     .padding(vertical = 2.dp)
                     .background(
@@ -389,28 +402,93 @@ private fun TelemetryCenter(
             }
         }
 
-        Row(
+        // Grade 2x3 (6 cards de telemetria personalizáveis)
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            state.selectedSlots.forEachIndexed { index, metric ->
-                val rawValue = state.values[metric] ?: "--"
-                TelemetryCard(
-                    modifier = Modifier.weight(1f),
-                    metric = metric,
-                    value = rawValue,
-                    onLongClick = { onCardLongClick(index) }
-                )
+            state.selectedSlots.chunked(3).forEachIndexed { rowIdx, rowMetrics ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowMetrics.forEachIndexed { colIdx, metric ->
+                        val slotIndex = rowIdx * 3 + colIdx
+                        val rawValue = state.values[metric] ?: "--"
+                        TelemetryCard(
+                            modifier = Modifier.weight(1f),
+                            metric = metric,
+                            value = rawValue,
+                            onLongClick = { onCardLongClick(slotIndex) }
+                        )
+                    }
+                }
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = "FIAT STILO • SEGURE UM CARD PARA PERSONALIZAR",
             color = Color(0xFF64748B),
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Medium
         )
+    }
+}
+
+@Composable
+private fun DtcAlertStrip(
+    dtcs: List<DtcItem>,
+    onClick: () -> Unit
+) {
+    val first = dtcs.first()
+    val codesPreview = dtcs.take(3).joinToString(", ") { it.code }
+    val extra = if (dtcs.size > 3) " +${dtcs.size - 3}" else ""
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth(0.94f),
+        shape = RoundedCornerShape(10.dp),
+        color = AccentRed.copy(alpha = 0.22f),
+        border = BorderStroke(1.dp, AccentRed)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = "Erro ECU",
+                tint = Color(0xFFFFB300),
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${dtcs.size} ERRO(S) ECU • $codesPreview$extra",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = first.description,
+                    color = Color(0xFFFFCDD2),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = Color(0xFFFF8A80),
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -485,7 +563,7 @@ private fun TelemetryCard(
 
     Surface(
         modifier = modifier
-            .height(90.dp)
+            .height(72.dp)
             .clip(RoundedCornerShape(15.dp))
             .combinedClickable(
                 onClick = {},
@@ -498,7 +576,7 @@ private fun TelemetryCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(8.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -506,12 +584,12 @@ private fun TelemetryCard(
                 imageVector = metric.icon,
                 contentDescription = metric.label,
                 tint = if (isAlert) AccentRed else AccentCyan,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = metric.label,
                 color = Color(0xFF9AA5B1),
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -519,15 +597,15 @@ private fun TelemetryCard(
                 Text(
                     text = value,
                     color = Color.White,
-                    fontSize = 21.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
                     text = metric.unit,
                     color = if (isAlert) AccentRed else AccentCyan,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 2.dp)
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(bottom = 1.dp)
                 )
             }
         }
@@ -540,6 +618,7 @@ private fun RightContextPanel(
     media: MediaState,
     navigation: NavigationPreviewState,
     messages: List<WhatsAppMessage>,
+    whatsappFilterEnabled: Boolean,
     onPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
     onPrevTrack: () -> Unit,
@@ -578,6 +657,7 @@ private fun RightContextPanel(
                 .fillMaxWidth()
                 .weight(0.34f),
             messages = messages,
+            filterEnabled = whatsappFilterEnabled,
             onReadMessage = onReadMessage
         )
     }
@@ -779,7 +859,7 @@ private fun NavigationPreviewCard(
                             Icon(Icons.Rounded.Navigation, null, tint = accent, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = navigation.app.displayName.uppercase(),
+                                text = if (navigation.isLiveSynced) "${navigation.app.displayName.uppercase()} • AO VIVO" else navigation.app.displayName.uppercase(),
                                 color = Color.White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -863,6 +943,7 @@ private fun NavigationPreviewCard(
 private fun WhatsAppCard(
     modifier: Modifier,
     messages: List<WhatsAppMessage>,
+    filterEnabled: Boolean,
     onReadMessage: (WhatsAppMessage) -> Unit
 ) {
     Surface(
@@ -881,6 +962,22 @@ private fun WhatsAppCard(
                 Icon(Icons.Rounded.Chat, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("WHATSAPP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (filterEnabled) {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = AccentGreen.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = "FILTRO",
+                            color = AccentGreen,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 Text("${messages.size} msgs", color = Color(0xFF9AA5B1), fontSize = 10.sp)
             }
