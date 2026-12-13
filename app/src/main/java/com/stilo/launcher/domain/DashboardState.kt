@@ -18,6 +18,12 @@ enum class ObdProtocol(val shortLabel: String, val atCommand: String, val descri
     ISO_9141("ISO (SP3)", "ATSP3", "ISO 9141-2 (OBD2)")
 }
 
+data class DtcItem(
+    val code: String,
+    val statusLabel: String,
+    val description: String
+)
+
 data class PairedBtDevice(
     val name: String,
     val address: String
@@ -91,6 +97,9 @@ data class DashboardState(
     val obdStatusText: String = "Modo Simulação ativo",
     val obdLogs: List<String> = emptyList(),
     val isScanning21xx: Boolean = false,
+    val isReadingDtcs: Boolean = false,
+    val dtcStatusMessage: String? = null,
+    val dtcCodes: List<DtcItem> = emptyList(),
     val selectedBtAddress: String? = null,
     val pairedDevices: List<PairedBtDevice> = emptyList(),
     val gear: Int = 3,

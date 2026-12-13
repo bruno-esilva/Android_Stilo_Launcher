@@ -8,7 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stilo.launcher.domain.DtcItem
 import com.stilo.launcher.domain.NavigationApp
 import com.stilo.launcher.domain.ObdConnectionMode
 import com.stilo.launcher.domain.ObdProtocol
@@ -31,6 +32,9 @@ fun SettingsDialog(
     obdStatusText: String,
     obdLogs: List<String>,
     isScanning21xx: Boolean,
+    isReadingDtcs: Boolean,
+    dtcStatusMessage: String?,
+    dtcCodes: List<DtcItem>,
     pairedDevices: List<PairedBtDevice>,
     selectedBtAddress: String?,
     currentNavApp: NavigationApp,
@@ -40,6 +44,9 @@ fun SettingsDialog(
     onRefreshBluetooth: () -> Unit,
     onConnectUsb: () -> Unit,
     onScan21xx: () -> Unit,
+    onReadDtcs: () -> Unit,
+    onClearDtcs: () -> Unit,
+    onResetTripFuel: () -> Unit,
     onClearLogs: () -> Unit,
     onSwitchNavigationApp: () -> Unit,
     onSimulateWhatsApp: () -> Unit,
@@ -50,6 +57,7 @@ fun SettingsDialog(
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    var showConfirmClearDtc by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -130,7 +138,7 @@ fun SettingsDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 110.dp)
+                            .heightIn(max = 105.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -157,24 +165,109 @@ fun SettingsDialog(
                     }
                 }
 
+                HorizontalDivider(color = Color(0xFF283140))
+
+                // Diagnóstico de Erros (DTCs da Injeção)
+                Text("Diagnóstico de Erros da ECU (Injeção):", color = Color(0xFF9AA5B1), fontSize = 11.sp)
+                val canQueryEcu = obdMode != ObdConnectionMode.SIMULATION && !isScanning21xx && !isReadingDtcs
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onReadDtcs,
+                        enabled = canQueryEcu,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFFFB300),
+                            disabledContainerColor = Color(0xFF1F2633)
+                        )
+                    ) {
+                        Text(
+                            text = if (isReadingDtcs) "Lendo..." else "Ler Erros",
+                            color = if (canQueryEcu) Color(0xFF0B0E13) else Color(0xFF9AA5B1),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showConfirmClearDtc = true },
+                        enabled = canQueryEcu,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (canQueryEcu) Color(0xFFE53935) else Color(0xFF283140))
+                    ) {
+                        Text(
+                            text = "Apagar Erros",
+                            color = if (canQueryEcu) Color(0xFFE53935) else Color(0xFF607080),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (!dtcStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = dtcStatusMessage,
+                        color = if (dtcCodes.isEmpty()) Color(0xFF69F0AE) else Color(0xFFFFB300),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                if (dtcCodes.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0B0E13), RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        dtcCodes.forEach { dtc ->
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = dtc.code,
+                                        color = Color(0xFFFF8A80),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Text(
+                                        text = dtc.statusLabel,
+                                        color = Color(0xFFFFD54F),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                Text(
+                                    text = dtc.description,
+                                    color = Color(0xFFD0D8E0),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Botão de varredura completa 21 00..21 FF
                 val canScan = obdMode != ObdConnectionMode.SIMULATION &&
                     obdProtocol == ObdProtocol.FIAT_KWP &&
-                    !isScanning21xx
-                Button(
+                    !isScanning21xx && !isReadingDtcs
+                OutlinedButton(
                     onClick = onScan21xx,
                     enabled = canScan,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF26C6DA),
-                        disabledContainerColor = Color(0xFF1F2633)
-                    )
+                    border = BorderStroke(1.dp, if (canScan) Color(0xFF26C6DA) else Color(0xFF283140))
                 ) {
                     Text(
-                        text = if (isScanning21xx) "Varrendo 21 00..21 FF..." else "Varrer PIDs 21 XX (ECU Fiat)",
-                        color = if (canScan) Color(0xFF0B0E13) else Color(0xFF9AA5B1),
-                        fontSize = 12.sp,
+                        text = if (isScanning21xx) "Varrendo 21 00..21 FF..." else "Varrer PIDs 21 XX (Avançado)",
+                        color = if (canScan) Color(0xFF26C6DA) else Color(0xFF607080),
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -209,7 +302,7 @@ fun SettingsDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(155.dp)
+                        .height(125.dp)
                         .background(Color(0xFF0B0E13), RoundedCornerShape(8.dp))
                         .padding(8.dp)
                         .verticalScroll(rememberScrollState())
@@ -225,7 +318,7 @@ fun SettingsDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             obdLogs.asReversed().forEach { line ->
                                 val lineColor = when {
-                                    line.contains("OK 21") || line.contains("concluída") -> Color(0xFF69F0AE)
+                                    line.contains("OK 21") || line.contains("concluída") || line.contains("54FF") -> Color(0xFF69F0AE)
                                     line.contains("ERRO") || line.contains("NO DATA") || line.contains("UNABLE") || line.contains("7F") -> Color(0xFFFF8A80)
                                     else -> Color(0xFF80CBC4)
                                 }
@@ -288,6 +381,12 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    TextButton(onClick = {
+                        onResetTripFuel()
+                        Toast.makeText(context, "Média de consumo zerada", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Text("Zerar média", color = Color(0xFFFFB300), fontSize = 12.sp)
+                    }
                     TextButton(onClick = onResetCards) {
                         Text("Resetar cards", color = Color.White, fontSize = 12.sp)
                     }
@@ -295,7 +394,7 @@ fun SettingsDialog(
                         onOpenAndroidSettings()
                         onDismiss()
                     }) {
-                        Text("Config. Android", color = Color(0xFF26C6DA), fontSize = 12.sp)
+                        Text("Android", color = Color(0xFF26C6DA), fontSize = 12.sp)
                     }
                 }
             }
@@ -306,6 +405,39 @@ fun SettingsDialog(
             }
         }
     )
+
+    if (showConfirmClearDtc) {
+        AlertDialog(
+            onDismissRequest = { showConfirmClearDtc = false },
+            containerColor = Color(0xFF1B212C),
+            title = {
+                Text("Apagar erros da ECU?", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    text = "Isso envia o comando 14 FF 00 para limpar os códigos de falha armazenados na injeção e apagar a luz de avaria. Deseja continuar?",
+                    color = Color(0xFFD0D8E0),
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmClearDtc = false
+                        onClearDtcs()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935))
+                ) {
+                    Text("Apagar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmClearDtc = false }) {
+                    Text("Cancelar", color = Color.White)
+                }
+            }
+        )
+    }
 }
 
 @Composable

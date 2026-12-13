@@ -12,8 +12,8 @@ android {
         applicationId = "com.stilo.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.0-fiat-kwp-21xx"
+        versionCode = 9
+        versionName = "0.9.0-stilo-ecu-dtc-fuel"
     }
 
     buildTypes {

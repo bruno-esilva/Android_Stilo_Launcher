@@ -44,6 +44,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val simulator = TelemetrySimulator()
     private val obdEngine = ObdPollingEngine()
     private val scan21xxTrigger = AtomicBoolean(false)
+    private val readDtcTrigger = AtomicBoolean(false)
+    private val clearDtcTrigger = AtomicBoolean(false)
+    private val resetTripFuelTrigger = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = _state.asStateFlow()
@@ -115,6 +118,37 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearObdLogs() {
         _state.update { it.copy(obdLogs = emptyList()) }
+    }
+
+    fun requestReadDtcs() {
+        val cur = _state.value
+        if (cur.obdMode == ObdConnectionMode.SIMULATION) {
+            appendObdLog("Conecte no ELM327 antes de ler os erros da ECU")
+            return
+        }
+        if (cur.isReadingDtcs) return
+        readDtcTrigger.set(true)
+        appendObdLog("Leitura de erros (DTC) enfileirada...")
+    }
+
+    fun requestClearDtcs() {
+        val cur = _state.value
+        if (cur.obdMode == ObdConnectionMode.SIMULATION) {
+            appendObdLog("Conecte no ELM327 antes de apagar erros da ECU")
+            return
+        }
+        if (cur.isReadingDtcs) return
+        clearDtcTrigger.set(true)
+        appendObdLog("Limpeza de erros (DTC) enfileirada...")
+    }
+
+    fun requestResetTripFuel() {
+        resetTripFuelTrigger.set(true)
+        _state.update { current ->
+            val updated = current.values.toMutableMap()
+            updated[MetricType.AVG_FUEL] = "--"
+            current.copy(values = updated)
+        }
     }
 
     fun requestScan21xx() {
@@ -212,7 +246,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
         val transport = BluetoothObdTransport(adapter, address)
         telemetryJob = viewModelScope.launch {
-            obdEngine.stream(transport, protocol, scan21xxTrigger).collect { update ->
+            obdEngine.stream(transport, protocol, scan21xxTrigger, readDtcTrigger, clearDtcTrigger, resetTripFuelTrigger).collect { update ->
                 applyObdUpdate(update)
             }
         }
@@ -236,7 +270,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
         val transport = UsbObdTransport(getApplication())
         telemetryJob = viewModelScope.launch {
-            obdEngine.stream(transport, protocol, scan21xxTrigger).collect { update ->
+            obdEngine.stream(transport, protocol, scan21xxTrigger, readDtcTrigger, clearDtcTrigger, resetTripFuelTrigger).collect { update ->
                 applyObdUpdate(update)
             }
         }
@@ -257,6 +291,15 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             }
             is ObdUpdate.ScanState -> {
                 _state.update { it.copy(isScanning21xx = update.scanning) }
+            }
+            is ObdUpdate.DtcState -> {
+                _state.update { current ->
+                    current.copy(
+                        isReadingDtcs = update.reading,
+                        dtcCodes = update.dtcs ?: current.dtcCodes,
+                        dtcStatusMessage = update.message ?: current.dtcStatusMessage
+                    )
+                }
             }
             is ObdUpdate.Telemetry -> {
                 _state.update { current ->
